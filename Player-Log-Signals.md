@@ -18,7 +18,9 @@ Sections:
 - [Words of Power](#words-of-power)
 - [Static treasure chests](#static-treasure-chests)
 - [LootChestN family (modal-rejection chests)](#lootchestn-family-modal-rejection-chests)
+- [Defeat-cooldown creatures](#defeat-cooldown-creatures)
 - [Scripted-event bosses](#scripted-event-bosses)
+- [Quest signals](#quest-signals)
 
 ## General patterns
 
@@ -390,15 +392,46 @@ do not key on the sign). Loot drops in either family flag `ProcessAddItem`
 with `True`, distinguishing chest-derived items from the bulk `False`-flagged
 session-load `ProcessAddItem` storm at login.
 
+### Display name resolution (strings_all)
+
+`strings_all.json` carries area-namespaced display strings for every chest
+prefab observed:
+
+```
+npc_AreaTomb1/LootChest1_Name    → "Old Storage Chest"
+npc_AreaCave1/LootChest1_Name    → "Goblin Storage Chest"
+npc_AreaTomb1/LootChest1_Desc    → "Somebody left their precious possessions in here."
+```
+
+> **Prefab names are NOT globally unique.** `LootChest1` exists in
+> `AreaCave1` (display name "Goblin Storage Chest") *and* in `AreaTomb1`
+> (display name "Old Storage Chest"). The 5th-arg of
+> `ProcessStartInteraction` carries only the bare prefab name. **A parser
+> that wants to translate to user-friendly text — or that wants
+> per-area cooldown state — must track the player's current area and
+> key on `<Area>/<Prefab>`, not the prefab alone.**
+
+Some prefab families are global rather than area-scoped (the
+`LootBackpack{N}` family — "Adventurer's Pack" — uses keys like
+`npc_LootBackpack1_Name` with no area prefix). Those are transient
+random-spawn drops with no refill cooldown and so out of scope for the
+chest-cooldown signal documented here, but if a future feature needs to
+resolve a non-chest prefab, lookup should fall back from
+`npc_<Area>/<Prefab>_Name` → `npc_<Prefab>_Name`.
+
+Area is reported in the log via `Teleport_<AreaKey>` `ProcessStartInteraction`
+lines on zone entry; the area-load signal at session start is **verification
+owed**.
+
 ### What's not signalled
 
 - **Per-instance vs per-template state** — same caveat as
   `GoblinStaticChest1`. Two `LootChest1` spawns in the same zone presumably
   carry independent cooldowns, but the log payload doesn't disambiguate
-  them. v1 of any feature should treat each template name as a single
-  logical timer per character. Verification owed: open chest A, walk to
-  chest B of the same template, click — does the modal fire (per-template)
-  or does B loot fine (per-instance)?
+  them. v1 of any feature should treat each `<Area>/<Prefab>` tuple as a
+  single logical timer per character. Verification owed: open chest A,
+  walk to chest B of the same template in the same area, click — does the
+  modal fire (per-template) or does B loot fine (per-instance)?
 - **Original-loot timestamp on the rejection.** The "will refill in N
   seconds" form lets a parser recover this by subtraction from a known
   cooldown duration — but the cooldown duration itself is not in the
@@ -408,11 +441,174 @@ session-load `ProcessAddItem` storm at login.
 
 ---
 
+## Defeat-cooldown creatures
+
+Regular world-spawn monsters that carry a per-character "defeat cooldown" —
+once you kill one and loot the corpse, the same template won't grant loot
+or skill rewards to that character for several hours, even on a fresh
+respawn. Distinct from [Scripted-event bosses](#scripted-event-bosses)
+below, which use a different signal mechanism (reduced silently rather
+than refused outright).
+
+Captured 2026-04-30 against `Megaspider` (pg-data `monster_SpiderBoss0_Name`,
+AI key `Spider_Boss0`, directed-goal Id 4100). Two captures: a successful
+kill+loot, then a re-kill on a different physical spawn ~10 minutes later
+that hit the cooldown.
+
+> **Module interest — Gandalf / Loot source ([#64](https://github.com/arthur-conde/project-gorgon/issues/64)).**
+> Same per-character cooldown-clock shape as static chests and repeatable
+> quests. The Loot source's `kind: Chest | Defeat` discriminator separates
+> these from chest-derived loot.
+
+### Kill + loot bracket (success path)
+
+```
+[hh:mm:ss] LocalPlayer: ProcessUpdateSkill({type=...,xp=N,...}, False, ΔXP, 0, 0)   ← skill XP from kill
+[hh:mm:ss] LocalPlayer: ProcessSetAttributes(<charId>, "[CUR_COMBAT_WISDOM], [<value>]")
+[hh:mm:ss] LocalPlayer: ProcessScreenText(CombatInfo, "You earned <N> Combat Wisdom: Killed <Display Name>")
+[hh:mm:ss] entity_<bossEntityId>: OnAttackHitMe(<finishingAbility>). Evaded = False
+[hh:mm:ss] LocalPlayer: ProcessSetAttributes(<charId>, "[CUR_HEALTH, MAX_HEALTH, ...]")   ← post-kill restore
+[hh:mm:ss] LocalPlayer: ProcessStartInteraction(<bossEntityId>, 10.5, 0, False, "")        ← arg 5 EMPTY
+[hh:mm:ss] LocalPlayer: ProcessScreenText(GeneralInfo, "You searched the corpse and found N coins.")
+[hh:mm:ss] LocalPlayer: ProcessAddEffects(<charId>, <charId>, "[60, ]", True)              ← post-kill effect
+[hh:mm:ss] LocalPlayer: ProcessTalkScreen(<bossEntityId>, "Search Corpse of <Display Name>", "...", "", [], System.String[], 0, Corpse)
+[hh:mm:ss] LocalPlayer: ProcessAddItem(<Item>(<instanceId>), -1, True)
+[hh:mm:ss] LocalPlayer: ProcessRemoveLoot(<instanceId>)
+   …repeated per item drop…
+```
+
+### Cooldown rejection (within-cooldown re-kill)
+
+```
+[hh:mm:ss] LocalPlayer: ProcessUpdateSkill(...)                                       ← XP STILL fires
+                                                                                      ← no COMBAT_WISDOM bump
+                                                                                      ← no CombatInfo "Killed a..." line
+                                                                                      ← no [60,] post-kill effect
+[hh:mm:ss] LocalPlayer: ProcessStartInteraction(<bossEntityId>, 10.5, 0, False, "")
+[hh:mm:ss] LocalPlayer: ProcessScreenText(GeneralInfo, "You have already killed <Display Name> too recently. Strekios, god of Self Improvement, frowns upon your laziness and steals all the good loot.")
+[hh:mm:ss] LocalPlayer: ProcessTalkScreen(<bossEntityId>, "Search Corpse of <Display Name>", "...", "", [], System.String[], 0, Corpse)
+                                                                                      ← no ProcessAddItem / ProcessRemoveLoot
+                                                                                      ← no "found N coins" line
+```
+
+### Cooldown-anchor signals (any of these works — same gate)
+
+The full reward bundle fires together on a cooldown-clearing kill and is
+suppressed together on a within-cooldown re-kill:
+
+- The successful **loot bracket** itself: `ProcessAddItem` + `ProcessRemoveLoot`.
+- The **CombatInfo wisdom line**: `ProcessScreenText(CombatInfo, "You earned <N> Combat Wisdom: Killed <Display Name>")`.
+- The **`[CUR_COMBAT_WISDOM]` attribute bump**.
+- The **`[60,]` post-kill effect**: `ProcessAddEffects(<charId>, <charId>, "[60, ]", True)`.
+
+Combat Wisdom is **per-kill, not lifetime-once-per-character** — verified
+against three Olugax kills (`Player-prev.log` at 15:30:24 and 03:21:43 ~12 hrs
+apart, `Player.log` at 12:50:03), all of which emitted "+12 Combat Wisdom".
+Its absence on the Megaspider re-kill is the defeat cooldown snatching it,
+not a per-character lifetime gate. Either the loot bracket or the wisdom
+line can serve as the "this kill counted" anchor.
+
+### Rejection-text parser
+
+The rejection sentence carries the boss's display name in a stable prefix.
+Anchor the regex on the prefix only — the trailing flavor sentence
+(`<Pantheon>, god of <Domain>, frowns upon your laziness…`) is constant
+across servers and characters, but parsing it adds nothing. Suggested:
+
+```
+ProcessScreenText\(GeneralInfo, "You have already killed (.+?) too recently\.
+```
+
+> **Cooldown duration is NOT in the rejection text** (unlike static
+> chests' "refill 3 hours after"). The duration also is **not in the
+> bundled data** — verified absent in `strings_all.json`, `directedgoals.json`
+> (Id 4100 has no Reuse field), `ai.json` (`Spider_Boss0` has no Reuse
+> field), `tsysprofiles.json`, and `quests.json`. The duration lives
+> server-side. Mithril's only path is **observation**: record the
+> successful loot timestamp, watch for the next successful loot, infer
+> the delta. Build up a per-creature table over time.
+
+### Discriminator vs static chests
+
+Both chest families and defeat-cooldown corpses route through
+`ProcessStartInteraction` + (optionally) `ProcessAddItem`. The
+`kind: Chest | Defeat` switch keys on the 5th arg of `ProcessStartInteraction`:
+
+| Aspect | Chest (`GoblinStaticChest1`, `LootChestN`) | Defeat (corpse) |
+|---|---|---|
+| `ProcessStartInteraction` arg 5 | non-empty template name | **empty string `""`** |
+| `ProcessTalkScreen` follow-up | none | `"Search Corpse of <Name>", …, Corpse` |
+| Loot lines | `ProcessAddItem` only | `ProcessAddItem` **+ matched `ProcessRemoveLoot`** for each item |
+| Display-name source | the prefab name itself (5th arg) | `ProcessTalkScreen` body (`"Search Corpse of <Name>"`) |
+| Cooldown duration in rejection | yes (parseable) | no (must come from observation) |
+
+### Per-template, not per-instance
+
+The two captured kills hit different physical spawns (entity ids
+`9061771` and `9066451`) of the same `Megaspider` template. The rejection
+fired for both. The 5th arg of `ProcessStartInteraction` is empty for
+corpses, so there is no template-name anchor on that line — the display
+name comes from the `ProcessTalkScreen` body. The game keys defeat
+cooldowns per template-name + per character; Mithril can mirror that
+without per-instance state.
+
+### Display-name normalization
+
+Three forms appear in the log for one boss:
+
+| Where it appears                              | Form           |
+|-----------------------------------------------|----------------|
+| `Selectable(Megaspider, ID…)`                 | `Megaspider`   |
+| `ProcessTalkScreen("Search Corpse of …")`     | `Megaspider`   |
+| `ProcessScreenText(CombatInfo, "Killed a …")` | `Mega-Spider`  |
+| pg-data `monster_SpiderBoss0_Name`            | `Megaspider`   |
+| pg-data `directedgoal_4100_Label`             | `Defeat a Megaspider` |
+
+The pg-data canonical form is **`Megaspider`** (hyphenless); the AI key is
+**`Spider_Boss0`** with display name resolved via
+`monster_<InternalName>_Name` → `strings_all.json`. Parser should
+normalize on the hyphenless form and treat `Mega-Spider` as a display
+variant emitted only by the CombatInfo wisdom line.
+
+> **Beware sibling bosses with similar names.** `monster_SpiderBoss2_Name`
+> = `"Omegaspider"` (`directedgoal_4300_Label = "Defeat an Omegaspider"`)
+> is a different boss with its own defeat cooldown. A naive substring
+> match on "spider" would conflate them. Match the exact display name from
+> the `ProcessTalkScreen` capture.
+
+### Verification owed
+
+- **Loot vs wisdom shared-gate confirmation.** Olugax loot cooldown is
+  ~3 hours per playerbase convention; respawn timer is shorter. Killing
+  Olugax, waiting ~1 hour, and re-killing on the same character should
+  hit the loot cooldown. If wisdom fires while loot is rejected, then
+  loot and wisdom are on independent gates and the wisdom signal is not
+  safe as a loot-cooldown anchor (the [Scripted-event bosses](#scripted-event-bosses)
+  section's existing observation that Olugax wisdom + loot both fire
+  within-cooldown points this way for that class — but Megaspider's
+  capture clearly suppresses both, so the two boss classes are
+  meaningfully different and each needs its own verification).
+- **Per-character cooldowns.** Cooldown is keyed per-character; confirm
+  by killing on alt 1, then trying on alt 2 within the cooldown.
+- **Sibling-boss cooldowns.** Confirm `Megaspider` and `Omegaspider`
+  cooldowns are independent (kill Megaspider, immediately try Omegaspider
+  — should succeed).
+
+---
+
 ## Scripted-event bosses
 
 Public, raid-style bosses that spawn on a fixed schedule and grant a
 per-character reward with a cooldown — Olugax The Ever-Pudding is the
 captured sample (3 h cooldown, known from out-of-band sources).
+
+> Distinct from [Defeat-cooldown creatures](#defeat-cooldown-creatures)
+> above. The defeat-cooldown class outright refuses loot and wisdom
+> within-cooldown via a "You have already killed … too recently" rejection
+> text, suppressing the entire reward bundle. The scripted-event class
+> below appears to deliver rewards on every kill in the log, with
+> reduction (if any) emitted via a different signal that hasn't been
+> captured yet. Both classes need separate parsers in the Loot source.
 
 > **Module interest — Gandalf / timers.** Same shape as static chests
 > and repeatable quests: a per-character cooldown clock, ideally
@@ -478,3 +674,145 @@ identified and pinned down, any timer feature must:
 - **Spawn timer.** No log event marks the next-spawn time. The
   `is Off-Guard!` status is the only "boss is up now" signal; nothing
   precedes it with a known lead.
+
+---
+
+## Quest signals
+
+Captured 2026-04-30 against the live client. Five quest-related
+`Process*Quest` calls observed, plus the companion `ProcessBook` line
+that hydrates `ProcessAddQuest`. Names corrected from the original
+issue: the login signal is `ProcessLoadQuests` (plural S), not
+`ProcessLoadQuest`.
+
+> **Module interest — Gandalf / Quest source ([#63](https://github.com/arthur-conde/project-gorgon/issues/63))
+> and repeatable-quest cooldowns ([#12](https://github.com/arthur-conde/project-gorgon/issues/12)).**
+
+### Summary
+
+| Event | Anchor line | Quest ID source |
+|---|---|---|
+| Journal load (login bulk) | `ProcessLoadQuests(<charId>, TransitionalQuestState[], [<list-A>], [<list-B>])` | Inline; A = WorkOrder quests, B = everything else |
+| Quest selected | `ProcessSelectQuest(<questId>)` | Inline arg 1 |
+| Quest accepted | `ProcessAddQuest(<charId>, TransitionalQuestState)` | **Opaque payload** — companion `ProcessBook` line carries the ID via `<<<quest_NNNNN_Name>>>` template |
+| Quest progressed | `ProcessUpdateQuest(<charId>, TransitionalQuestState)` | **Not in line** — opaque payload |
+| Quest completed | `ProcessCompleteQuest(<charId>, <questId>)` | Inline arg 2 — clean for cooldown clock |
+
+### ProcessLoadQuests — bulk on login
+
+```
+[hh:mm:ss] LocalPlayer: ProcessLoadQuests(
+  <localPlayerEntityId>,
+  TransitionalQuestState[],
+  [50208, 51252, 51258, ..., 50675],         ← list A: WorkOrder quests
+  [3, 4, 5, 6, 7, 8, 9, 21001, 10, ...]      ← list B: everything else
+)
+```
+
+- arg 1: local player entity id (changes per session).
+- arg 2: empty `TransitionalQuestState[]` literal — type marker, no data.
+- arg 3 (list A): all entries carry `"Keywords": ["WorkOrder"]` per
+  `quests.json` — bulletin-board craft/delivery quests at NPCs like
+  Fitz the Boatman.
+- arg 4 (list B): regular favor quests (often with `FavorNpc` field),
+  kill quests, storyline quests.
+
+Across four login captures the lists were byte-identical, consistent with
+both representing "lifetime accepted/completed" rather than active-only
+state. Cross-reference IDs against `quests.json` (`Mithril.Shared/Reference/BundledData/quests.json`)
+to figure out per-quest semantics.
+
+### ProcessSelectQuest — currently-selected quest
+
+```
+[hh:mm:ss] LocalPlayer: ProcessSelectQuest(<questId>)
+```
+
+Single integer arg. Fires after `ProcessLoadQuests` on every login (the
+most recently selected quest is persisted server-side) and whenever the
+player changes their journal selection. Useful for "highlight this quest"
+UI surfaces; not load-bearing for cooldowns.
+
+### ProcessAddQuest — quest accepted
+
+```
+[hh:mm:ss] LocalPlayer: ProcessAddQuest(<charId>, TransitionalQuestState)
+[hh:mm:ss] LocalPlayer: ProcessBook("New Quest: <<<quest_NNNNN_Name>>>", "<<<quest_NNNNN_Preface>>>", "", "", "", False, False, False, False, False, "")
+[hh:mm:ss] LocalPlayer: ProcessAddEffects(<charId>, <charId>, "[29, ]", True)   ← post-accept effect
+```
+
+The `ProcessAddQuest` payload is **opaque** — just the type literal, no
+quest ID. The quest ID is recoverable from the companion `ProcessBook`
+line that fires on the same timestamp, via the unresolved
+`<<<quest_NNNNN_Name>>>` localization template. Suggested regex:
+
+```
+ProcessBook\("New Quest: <<<quest_(\d+)_Name>>>"
+```
+
+Pair with the preceding `ProcessAddQuest` line on matching `<charId>` for
+the canonical "quest started" event.
+
+### ProcessUpdateQuest — objective progress
+
+```
+[hh:mm:ss] LocalPlayer: ProcessUpdateQuest(<charId>, TransitionalQuestState)
+```
+
+Same opaque-payload shape as `ProcessAddQuest` — no quest ID, no
+discriminator for *which* objective ticked. Captures show it fires when
+the player gains an item that satisfies a "collect N of X" objective.
+
+**Limitation:** without an opaque-payload decoder we can't tell which
+quest progressed, only that *something* did. Mithril can use it as a
+"something changed, re-check journal state" trigger but not as a
+standalone per-quest event.
+
+### ProcessCompleteQuest — quest turned in
+
+```
+[hh:mm:ss] LocalPlayer: ProcessStartInteraction(<npcEntityId>, …, True, "<NPC_InternalName>")
+[hh:mm:ss] LocalPlayer: ProcessCompleteQuest(<charId>, <questId>)
+[hh:mm:ss] LocalPlayer: ProcessDeltaFavor(0, "<NPC_InternalName>", <amount>, True)   ← favor reward
+[hh:mm:ss] LocalPlayer: ProcessAddItem(<RewardItem>(<id>), -1, True)                 ← item reward(s)
+[hh:mm:ss] LocalPlayer: ProcessAddEffects(<charId>, <charId>, "[<effectId>, ]", True) ← optional buff reward
+[hh:mm:ss] LocalPlayer: ProcessTalkScreen(<npcEntityId>, "", "<h1>Favor Complete: <<<quest_NNNNN_Name>>></h1>\n\n<<<quest_NNNNN_Success>>>...", "", [<favorDeltaList>], System.String[], 0, Generic)
+```
+
+The cleanest signal of the set:
+
+- Quest ID is **arg 2** of `ProcessCompleteQuest`, no Talk-Screen scraping
+  needed.
+- Both args are simple integers; no opaque payload.
+- The line's timestamp is the right cooldown anchor for repeatable
+  quests (#12 / `QuestEntry.ReuseTime_Minutes` from `quests.json`).
+- The companion `ProcessTalkScreen` body confirms the ID via
+  `<<<quest_NNNNN_Name>>>` (sanity-check, not load-bearing).
+- Reward bracket adjacent: `ProcessDeltaFavor`, `ProcessAddItem`,
+  `ProcessAddEffects` for richer reward tracking.
+
+### Repeatable-quest re-acceptance — no log signal
+
+While a repeatable quest is on cooldown, the **UI hides the accept
+option entirely** — there's no rejection dialog or screen text to parse.
+For #12, Mithril's signal is the absence of an offer plus the prior
+`ProcessCompleteQuest` timestamp + `quest.ReuseTime_Minutes` from
+`quests.json`.
+
+### What's not signalled
+
+- **Which objective ticked.** `ProcessUpdateQuest`'s opaque payload hides
+  the per-objective delta. Cross-correlating with adjacent `ProcessAddItem`
+  lines is the closest workaround.
+- **Quest source NPC at completion.** Inferable from the preceding
+  `ProcessStartInteraction(<npcEntityId>, …, True, "<NPC_InternalName>")`
+  — captured at the start of the conversation. Not in
+  `ProcessCompleteQuest` itself.
+- **`ProcessSelectQuest(<id>)` ID space.** The `20103` selected on every
+  login in our captures doesn't appear in either `ProcessLoadQuests` list.
+  Could be a directed-goal ID, a third quest state, or something else.
+  **Verification owed.**
+- **Multi-stage quest progression boundaries.** When a multi-stage quest
+  advances between stages, does `ProcessUpdateQuest` fire on each stage
+  boundary? `ProcessCompleteQuest` only on the final stage? Need a
+  multi-stage quest capture to confirm. **Verification owed.**
