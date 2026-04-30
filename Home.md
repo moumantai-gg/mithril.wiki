@@ -8,7 +8,7 @@ Where things live across our four-tier system:
 
 | If you're looking for… | It's at… |
 |---|---|
-| **Roadmap & live status** | the [Mithril Roadmap Project](https://github.com/arthur-conde/project-gorgon/projects) (board view, custom fields) |
+| **Roadmap & live status** | the [Mithril Roadmap Project](https://github.com/users/arthur-conde/projects/3) (board view, custom fields) |
 | **Open work / bugs** | [Issues](https://github.com/arthur-conde/project-gorgon/issues) |
 | **Stable reference & user guides** | this wiki (you are here) |
 | **Design rationale & agent plans** | [`docs/`](https://github.com/arthur-conde/project-gorgon/tree/main/docs) in the code repo |
