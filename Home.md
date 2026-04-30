@@ -19,7 +19,7 @@ Where things live across our four-tier system:
 - [Releasing](Releasing) — tag-driven Velopack pipeline, two SKUs, manual publish fallback.
 - [Icon Prompts](Icon-Prompts) — Leonardo prompts for the module icon set.
 - [Treasure System](Treasure-System) — TSys data flow across `items.json` / `recipes.json` / `tsysprofiles.json` / `tsysclientinfo.json`, eligibility predicate.
-- [Words of Power Log Signals](Words-of-Power-Log-Signals) — `Player.log` events around WoP discovery, craft, scroll-read, and chat utterances.
+- [Player.log Signals](Player-Log-Signals) — what `Player.log` emits per game system (Words of Power, static chests, …) and the parsing pitfalls.
 
 ## User Guides
 
