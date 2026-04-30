@@ -455,6 +455,14 @@ AI key `Spider_Boss0`, directed-goal Id 4100). Two captures: a successful
 kill+loot, then a re-kill on a different physical spawn ~10 minutes later
 that hit the cooldown.
 
+A second confirmation captured 2026-04-30 against **Olugax The Ever-Pudding**
+(see [Scripted-event bosses](#scripted-event-bosses) for the boss-class
+notes) — the same `"too recently"` rejection text fired at `14:08:02`,
+1 h 17 m 59 s after a successful kill at `12:50:03`. The cooldown lower
+bound from this single window is **`> 1h 18m`**. Olugax therefore shares
+the defeat-cooldown signal mechanism, even though the original wiki note
+treated scripted-event bosses as a distinct class.
+
 > **Module interest — Gandalf / Loot source ([#64](https://github.com/arthur-conde/project-gorgon/issues/64)).**
 > Same per-character cooldown-clock shape as static chests and repeatable
 > quests. The Loot source's `kind: Chest | Defeat` discriminator separates
@@ -602,13 +610,16 @@ Public, raid-style bosses that spawn on a fixed schedule and grant a
 per-character reward with a cooldown — Olugax The Ever-Pudding is the
 captured sample (3 h cooldown, known from out-of-band sources).
 
-> Distinct from [Defeat-cooldown creatures](#defeat-cooldown-creatures)
-> above. The defeat-cooldown class outright refuses loot and wisdom
-> within-cooldown via a "You have already killed … too recently" rejection
-> text, suppressing the entire reward bundle. The scripted-event class
-> below appears to deliver rewards on every kill in the log, with
-> reduction (if any) emitted via a different signal that hasn't been
-> captured yet. Both classes need separate parsers in the Loot source.
+> Olugax also emits the same `"too recently"` rejection text used by the
+> [Defeat-cooldown creatures](#defeat-cooldown-creatures) class — captured
+> 2026-04-30 14:08:02, 1 h 17 m 59 s after the prior kill at 12:50:03.
+> Earlier wiki notes treated scripted-event bosses as a distinct class
+> that silently delivered reduced rewards on every kill; that hypothesis
+> is now contradicted, and a single Loot-source parser can handle both
+> classes off the shared rejection text. The 2026-04-23 sample below
+> (two full-reward kills 2 h 04 m apart, both inside the assumed 3 h
+> cooldown) is an unresolved anomaly — possibly a different character,
+> a server reset, or a shorter actual cooldown than the 3 h folklore.
 
 > **Module interest — Gandalf / timers.** Same shape as static chests
 > and repeatable quests: a per-character cooldown clock, ideally
@@ -642,13 +653,21 @@ captured sample (3 h cooldown, known from out-of-band sources).
   drop pool (Olugax sample: ToxicSludge, Peridot/Tsavorite/Malachite/MossAgate,
   AmuletOfMaxArmor30/AmuletOfMaxHealth30, FaeClaw, WindstepShoes).
 
-### What does NOT distinguish rewarded vs cooldown-suppressed kills
+### Cooldown rejection (within-cooldown re-kill)
 
-The kill-credit line and the loot stream **both fire on every kill
-regardless of cooldown state**. Verified against Olugax: 2026-04-23 has
-two kills 2 h 04 m apart (12:51 and 14:55) — well inside the 3 h cooldown
-— and both produced full Combat Wisdom + loot in the log. So those
-signals alone cannot anchor cooldown start.
+Identical signal to the [Defeat-cooldown creatures](#defeat-cooldown-creatures)
+class — see that section's `Cooldown rejection` block for the full
+suppression pattern. Captured for Olugax on 2026-04-30 at `14:08:02`:
+
+```
+[14:08:02] LocalPlayer: ProcessScreenText(GeneralInfo, "You have already killed Olugax The Ever-Pudding too recently. Strekios, god of Self Improvement, frowns upon your laziness and steals all the good loot.")
+```
+
+The 2026-04-23 prior observation (two kills 2 h 04 m apart, both with
+full Combat Wisdom + loot, no rejection) remains unexplained. Until it's
+re-investigated, treat cooldown duration as **observation-driven** — the
+rejection text is the authoritative cd-hit signal, but the cd duration
+itself is not in the log.
 
 ### Refill cooldown signal
 
