@@ -508,7 +508,7 @@ The full reward bundle fires together on a cooldown-clearing kill and is
 suppressed together on a within-cooldown re-kill:
 
 - The successful **loot bracket** itself: `ProcessAddItem` + `ProcessRemoveLoot`.
-- The **CombatInfo wisdom line**: `ProcessScreenText(CombatInfo, "You earned <N> Combat Wisdom: Killed <Display Name>")`.
+- The **CombatInfo wisdom line**: `ProcessScreenText(CombatInfo, "You earned <N> Combat Wisdom: Killed <Display Name>")`. **Mithril uses this as the canonical anchor + auto-discovery signal** — Combat Wisdom is awarded only on defeat-cooldown-class kills, so the line's existence is itself proof "this NPC is a boss." No hand-curated catalog needed; the parser strips a leading `a / an / the` article and passes the remaining display name to the Loot source.
 - The **`[CUR_COMBAT_WISDOM]` attribute bump**.
 - The **`[60,]` post-kill effect**: `ProcessAddEffects(<charId>, <charId>, "[60, ]", True)`.
 
