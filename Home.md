@@ -16,6 +16,7 @@ Where things live across our four-tier system:
 ## Reference
 
 - [Mithril Design Principles](Mithril-Design-Principles) — cross-cutting decisions that shape how modules read game state (e.g. "the game is the authoritative gate").
+- [Log Service](Log-Service) — how `Player.log` and `ChatLogs/` are tailed, the session-start seek, replay buffer, and the idempotency / dismissal-preservation rules every ingestion service has to follow.
 - [CDN Reference Data](CDN-Reference-Data) — what the Project Gorgon CDN publishes, schemas the app consumes, how to add a new file.
 - [Releasing](Releasing) — tag-driven Velopack pipeline, two SKUs, manual publish fallback.
 - [Icon Prompts](Icon-Prompts) — Leonardo prompts for the module icon set.
