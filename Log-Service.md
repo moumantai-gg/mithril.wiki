@@ -126,10 +126,6 @@ A genuine fresh observation (new kill, new completion) has a different
 `StartedAt` and falls through, correctly resurrecting the row with
 `DismissedAt = null`.
 
-> **Verification owed.** As of 2026-05-01 the existing Loot and Quest
-> sources include `&& prior.DismissedAt is null` in their guards, which
-> means replays *do* clobber dismissals today. Tracked separately.
-
 ### 4. Restart safety
 
 Module reset / config-rebind paths should drop in-memory transient state
