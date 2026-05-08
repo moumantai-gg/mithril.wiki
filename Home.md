@@ -22,6 +22,7 @@ Where things live across our four-tier system:
 - [Icon Prompts](Icon-Prompts) — Leonardo prompts for the module icon set.
 - [Treasure System](Treasure-System) — TSys data flow across `items.json` / `recipes.json` / `tsysprofiles.json` / `tsysclientinfo.json`, eligibility predicate.
 - [Player.log Signals](Player-Log-Signals) — what `Player.log` emits per game system (Words of Power, static chests, …) and the parsing pitfalls.
+- [Legolas Renderer Experiments](Legolas-Renderer-Experiments) — what we tried before the D2D pin renderer shipped (#142), what failed, what was ruled out, and the instrumentation bugs worth knowing about for future overlay perf work.
 
 ## User Guides
 
