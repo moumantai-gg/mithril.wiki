@@ -18,6 +18,7 @@ Sections:
 - [Words of Power](#words-of-power)
 - [Static treasure chests](#static-treasure-chests)
 - [LootChestN family (modal-rejection chests)](#lootchestn-family-modal-rejection-chests)
+- [Wild gathering cooldowns (cows, trees)](#wild-gathering-cooldowns-cows-trees)
 - [Defeat-cooldown creatures](#defeat-cooldown-creatures)
 - [Scripted-event bosses](#scripted-event-bosses)
 - [Quest signals](#quest-signals)
@@ -438,6 +439,202 @@ owed**.
   message body (the text says "no more than once per hour per player"
   which implies 3600 s). Treat 3600 s as the working assumption for this
   family until a longer remaining-seconds value is observed in the wild.
+
+---
+
+## Wild gathering cooldowns (cows, trees)
+
+A third class of cooldown-bearing world entity, distinct from the two
+chest families above. Captured 2026-05-10 against `Cow_Bessie` and
+several `AppleTree` instances in Serbule.
+
+> **Module interest — Gandalf.** Cows fit the chest-cooldown model
+> (one entity per name, single per-character cooldown) and as of #177
+> are tracked via the same bracket → AddItem → cache path as static
+> chests. Trees do **not** fit — see [Why trees can't be tracked
+> per-name](#why-trees-cant-be-tracked-per-name) below.
+
+### Cows — uniquely-named per individual
+
+Each milkable cow has its own internal name (`Cow_Bessie`,
+`Cow_Moolanda`, …) — name *is* identity, same as
+`EltibuleSecretChest`.
+
+#### Successful milking bracket
+
+```
+[23:29:46] LocalPlayer: ProcessStartInteraction(5298, 7, 0, False, "Cow_Bessie")
+[23:29:46] LocalPlayer: ProcessUpdateItemCode(124320276, 524289, True)        ← consume Empty Bottle
+[23:29:46] LocalPlayer: ProcessAddItem(BottleOfMilk(125046910), -1, True)     ← gain Bottle of Milk
+                                                                              ← no close signal, no harvest verb
+```
+
+Three lines fire in the same log second. No `ProcessDoDelayLoop` (so
+the existing harvest-verb filter doesn't suppress it), no
+`ProcessWaitInteraction`, no `ProcessEnableInteractors` close. The
+bracket commits as a chest row via the standard AddItem path.
+
+The `ProcessUpdateItemCode` immediately before `ProcessAddItem` is the
+"consume bottle, produce milk" transaction signature — same shape that
+fires for `WaterWell` and (probably) druid summons. Real chests don't
+emit `ProcessUpdateItemCode` because they don't consume from the
+player's inventory.
+
+#### Cooldown rejection — `ProcessScreenText(ErrorMessage, ...)`
+
+```
+[23:39:45] LocalPlayer: ProcessStartInteraction(5298, 7, 0, False, "Cow_Bessie")
+[23:39:45] LocalPlayer: ProcessScreenText(ErrorMessage, "You've already milked Bessie in the past hour.")
+```
+
+Critical differences from the chest rejection grammar:
+
+| | Chest | Cow |
+|---|---|---|
+| Channel | `GeneralInfo` | `ErrorMessage` |
+| Verb | `looted` | `milked` |
+| Subject | `this chest` | `Bessie` (cow's *friendly* name, not `Cow_Bessie`) |
+| Tense | Forward-looking (`will refill N hours after you looted it`) | Relative-past (`in the past hour`) |
+| Anchor info | Tells us the cooldown explicitly | Tells us only the cooldown bound; nothing about *when* you milked her |
+
+The cow rejection text says nothing about *when* you milked Bessie — only that it was within the cooldown window. To compute the unlock
+time, a tracker correlates this against the cached
+`LearnedChest.LastObservedAt` (the most recent successful milking
+bracket): `LastObservedAt + 1 hour = unlock time`.
+
+The existing `ChestRejectionParser` does not match this grammar. A
+sibling parser (or a generalised rejection regex) would be needed to
+auto-learn cow cooldowns from rejections.
+
+Verification owed: does the text always say `"in the past hour"`, or
+does it vary (`"in the past 30 minutes"` if milked very recently)?
+Affects whether the parser needs to extract the duration or can hardcode
+1 hour for cows.
+
+### Trees — shared name, per-instance per-action cooldowns
+
+Wild fruit/lumber trees in Serbule. Multiple instances share the same
+internal name (`AppleTree`); each instance has independent cooldowns
+for **two distinct activities**, distinguished by verb in the rejection
+text.
+
+#### Successful interaction brackets
+
+```
+[23:40:14] LocalPlayer: ProcessStartInteraction(17136942, 7, 0, False, "AppleTree")
+[23:40:14] LocalPlayer: ProcessDoDelayLoop(3, Gather, "Collecting Fruit...", 0, AbortIfAttacked, IsInteractorDelayLoop)
+
+[23:40:18] LocalPlayer: ProcessStartInteraction(17136942, 7, 0, False, "AppleTree")
+[23:40:18] LocalPlayer: ProcessDoDelayLoop(3, ChopLumber, "Collecting Lumber...", 0, AbortIfAttacked, IsInteractorDelayLoop)
+```
+
+Both fire `ProcessDoDelayLoop` with `IsInteractorDelayLoop` — same
+shape as `LemonTree` fruit gather captured under #91. Verbs differ
+(`Gather` for fruit, `ChopLumber` for wood) and so do the body strings,
+but both are interactor-bound delay loops and both are correctly
+suppressed by the bracket tracker's harvest-verb filter today.
+
+#### Cooldown rejections — `ProcessTalkScreen(...)`
+
+Each activity has its own rejection grammar, riding on
+`ProcessTalkScreen` (a third channel beyond `ProcessScreenText(GeneralInfo)`
+for chests and `ProcessScreenText(ErrorMessage)` for cows):
+
+**Lumber chop on cooldown:**
+
+```
+[23:40:22] LocalPlayer: ProcessStartInteraction(17136942, 7, 0, False, "AppleTree")
+[23:40:22] LocalPlayer: ProcessPreTalkScreen(17136942, PreTalkScreenInfo)
+[23:40:22] LocalPlayer: ProcessTalkScreen(17136942, "",
+            "You've already chopped the dead wood from this tree.\n\n
+             <i>[You can use this tree again in 3 minutes 59 seconds.]</i>",
+            "", [], System.String[], 0, Generic)
+```
+
+**Fruit gather on cooldown:**
+
+```
+[23:42:16] LocalPlayer: ProcessStartInteraction(17292570, 7, 0, False, "AppleTree")
+[23:42:16] LocalPlayer: ProcessPreTalkScreen(17292570, PreTalkScreenInfo)
+[23:42:16] LocalPlayer: ProcessTalkScreen(17292570, "",
+            "You've already picked the ripe apples from this tree.\n\n
+             <i>[You can harvest more apples in 5 minutes.]</i>",
+            "", [], System.String[], 0, Generic)
+```
+
+Body grammar (parameterised by activity + tree species):
+
+| Activity | Body grammar |
+|---|---|
+| Lumber chop | `"You've already chopped the dead wood from this tree. [You can use this tree again in M minutes N seconds.]"` |
+| Fruit gather | `"You've already picked the ripe <fruit> from this tree. [You can harvest more <fruit> in M minutes.]"` |
+
+The fruit grammar would say `"picked the ripe lemons / oranges /
+bananas"` for `LemonTree` / `OrangeTree` / `BananaTree`. Lumber grammar
+appears uniform across tree species (always `"dead wood"`).
+
+Captured cooldowns: lumber chop ≈ 4 min, fruit gather ≈ 5 min.
+
+#### Why trees can't be tracked per-name
+
+Three trees captured 2026-05-10 in close succession:
+
+| Tree | Interactor id | Activities triggered |
+|---|---|---|
+| #1 | `17136942` | Gather, ChopLumber, ChopLumber-rejection |
+| #2 | `17259851` | Gather, ChopLumber, ChopLumber-rejection |
+| #3 | `17292570` | Gather, Gather-rejection |
+
+All three named `AppleTree`. At 23:42 the player effectively had **six
+live cooldowns** (3 trees × 2 actions) keyed under a single internal
+name. The chest cache literally cannot represent that.
+
+(name, interactor_id) keying doesn't survive sessions either — positive
+interactor ids are runtime-assigned and won't match across server
+restarts or zone reloads. Samwise gets away with player-planted crops
+because each crop has a server-anchored *planting-event* id; world-
+spawned trees have no such anchor.
+
+So trees fall outside both:
+
+- **Gandalf chest model** — assumes name = identity, breaks for shared-name entities.
+- **Samwise gardening model** — assumes player planted the entity with a server-issued id; wild trees have no such id.
+
+The harvest-verb filter at
+[LootBracketTracker.cs](https://github.com/arthur-conde/project-gorgon/blob/main/src/Gandalf.Module/Services/LootBracketTracker.cs)
+correctly suppresses tree commits today; the rejection-text also gets
+silently swallowed by the same dialog-discard branch that handles
+storage chests (`ProcessTalkScreen` → `ResetIdle`). Net result: trees
+never produce chest rows. This is the right behaviour given the
+modelling break.
+
+### Summary — three rejection grammars
+
+| Class | Channel | Grammar |
+|---|---|---|
+| Chest | `ProcessScreenText(GeneralInfo, ...)` | `"You've already looted this chest! (It will refill N <unit>s after you looted it.)"` |
+| Cow | `ProcessScreenText(ErrorMessage, ...)` | `"You've already milked <Name> in the past <unit>."` |
+| Tree | `ProcessTalkScreen(id, "", ..., ...)` body | `"You've already <verbed> the <thing> from this tree. [You can <action> in M minutes [N seconds].]"` |
+
+Each grammar requires its own parser. The chest one is implemented as
+[`ChestRejectionParser`](https://github.com/arthur-conde/project-gorgon/blob/main/src/Gandalf.Module/Parsing/ChestRejectionParser.cs);
+cow + tree are not.
+
+### What's not signalled
+
+- **Per-action cooldown anchor on trees.** The rejection text gives
+  remaining time with seconds precision, but the bracket tracker only
+  knows when the *interaction* started, not when the previous action
+  succeeded (which may have been a different Mithril session). Tree
+  cooldowns are thus only knowable forward-from-rejection, not
+  retroactively from the AddItem.
+- **Cow milking exact timestamp recovery.** Same issue — the rejection
+  is relative-past with bound granularity, doesn't encode the exact
+  prior milking time.
+- **Druid summon harvest brackets** — captured *check on growing* shape
+  shows only `ProcessUpdateDescription`; the *ripe-harvest* bracket
+  shape is unverified. Likely follows tree harvest pattern
+  (delay-loop-with-verb) given the gardening domain alignment.
 
 ---
 
