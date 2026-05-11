@@ -90,6 +90,12 @@ Subject: a large ornate serif capital "A" centered in the frame, rendered as an 
 
 Subject: an ornate eight-point compass rose centered in the frame, its outer ring reformed into a circular refresh-arrow with a single arrowhead curling clockwise at the top. Two small cabochon gems are set into the rose's crossbar — a clear one at the north point and a darker one at the south — standing in for "up to date" vs "update available." A slim etched banner curves beneath the compass with a stylized version tick-mark (a dot flanked by two shorter dots) standing in for "v1.2.3", no readable numerals. Conveys "current build / check for updates." Faint background texture of concentric version-ring grooves like tree rings.
 
+### Diagnostics (perf-trace settings)
+
+This is the Settings → Diagnostics panel for the perf-trace harness (see [`docs/perf-trace-schema.md`](https://github.com/arthur-conde/project-gorgon/blob/main/docs/perf-trace-schema.md)). Optional — the panel currently falls back to the Lucide *Activity* glyph; this prompt is for when someone wants a custom 1024×1024 to match the rest of the settings set. Keep the subject distinct from the sidebar-footer *Diagnostics* icon (magnifying-glass-over-log-text), since both surfaces share the "Diagnostics" name and showing the same emblem twice is confusing.
+
+Subject: a tall apothecary's glass beaker centered in the frame, half-filled with a luminous amber fluid. A thin gold needle-gauge is mounted vertically along the beaker's left side, its single hand swept up toward a tick mark near the top. Behind the beaker, a stylized heartbeat / pulse line traces a single rising-falling-rising waveform across the full width of the frame, painted in slightly brighter gold. A small magnifying lens hangs from a fine chain to the right of the beaker, its glass catching one bright glint. Conveys "instrument the live thing and watch how it moves." Faint background texture of a millimetre-ruled grid like graph paper.
+
 ## Shell sidebar footer buttons
 
 These are the three small utility buttons pinned to the bottom of the main sidebar (Diagnostics, Hotkeys, Settings). They render at ~16px so the subjects should be noticeably simpler than the module emblems — bold silhouette, minimal interior detail, no text or fine linework.
