@@ -50,6 +50,12 @@ Subject: a wizard's tall wooden staff standing upright beside a classical hourgl
 
 Subject: the round green-door-shaped archway of a hobbit hole, shown as a gold outline, with a sturdy iron-banded treasure chest centered inside it. An old brass key rests across the chest's lid. Faint pattern of small crates and barrels in the background texture.
 
+## Silmarillion · Reference (in-app game-data browser — items, recipes, lore)
+
+```
+Subject: three radiant faceted gems arranged in a triangular cluster in the upper-center of the frame — the topmost gem slightly larger than the two flanking it below — each rendered as a sharply-cut polyhedral cabochon with a brilliant inner core of captured starlight, fine elvish filigree wrapping their bases and joining the trio into a single ornate clasp held aloft. Beneath the gems sits a low forged-silver pedestal with elvish filigree along its base, the gems hovering just above its surface as if displayed for study, three faint slender rays of light descending from each gem to touch the pedestal. A small scatter of star-glints orbits the cluster in the upper field. Faint background texture of interlaced elvish-knot motifs and the muted silhouettes of two stylized trees (Telperion and Laurelin) framing the composition from either side, heavily muted so the gem cluster remains the clear focal point.
+```
+
 ## Saruman · Words of Power (rune/word discovery)
 
 Subject: an open grimoire held upright, pages fanned, with glowing runes lifting off the page and arranging themselves into a ring above the book. A single dominant rune-sigil sits at the center of the ring. Faint pattern of concentric runic circles in the background texture.
