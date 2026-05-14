@@ -101,6 +101,29 @@ Fields:
 
 **How to use it:** extend `RawItem` to deserialize `EffectDescs: string[]`, carry forward to `ItemEntry`, then render each entry by splitting `"{TOKEN}{value}..."` into `(token, value)` pairs and looking them up in `attributes.json`. Human-readable prose entries (no braces) pass through unchanged. Apply `DisplayRule` to decide whether to render, `DisplayType` to format the value, and prepend the `Label`.
 
+## `effects.json` schema notes
+
+`effects.json` is not yet consumed by the app, so these notes come from sampling the bundled copy (23,069 entries, schema observed 2026-05-14).
+
+### `StackingType` is its own namespace, not a Keyword
+
+Each effect may carry a `StackingType` string. Effects sharing the same `StackingType` compete for a single active slot — it's a stacking-group identifier.
+
+It is **not** drawn from the Keyword vocabulary. Of the 398 unique `StackingType` values present (across 1,661 effects that carry one):
+
+| Source of "Keywords" | Overlap with the 398 unique `StackingType` values |
+|---|---|
+| `effects[].Keywords` | 54 (~14%) |
+| `abilities[].Keywords` | 19 (~5%) |
+| `abilitykeywords.json` `MustHave/MustNotHaveAbilityKeywords` | 0 |
+| **Union of all three** | **69 (~17%)** |
+
+329 of 398 (~83%) `StackingType` values never appear as a Keyword anywhere. Examples that are `StackingType`-only: `AlchemyMaxArmorBuff`, `FishLuck`, `WordOfPowerInventory`, `SpecialEventCraftingXP`, `ArcheryBoostPotion`, `FairyDustDebuff`, `JumpBoost`.
+
+The overlaps that do exist (`Flight`, `Frenzy`, `Comfort`, `Food`, `Instant`, the `CriticalHitDenial*` family, several `*Curse` names) look coincidental rather than structural — both vocabularies are loosely conventional, and a name occasionally happens to be useful in both roles.
+
+**Practical consequence:** when modelling effects, treat `StackingType` as an opaque string identifying a stacking group. Don't validate it against any Keyword set, and don't assume Keyword-based UI affordances (chip rendering, filtering) transfer over.
+
 ## Adding a new file to the app
 
 1. Add a `Raw*` type in [ReferenceJsonContext.cs](https://github.com/arthur-conde/project-gorgon/blob/main/src/Mithril.Shared/Reference/ReferenceJsonContext.cs) covering the fields we need.
