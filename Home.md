@@ -11,7 +11,8 @@ Where things live across our four-tier system:
 | **Roadmap & live status** | the [Mithril Roadmap Project](https://github.com/users/arthur-conde/projects/3) (board view, custom fields) |
 | **Open work / bugs** | [Issues](https://github.com/arthur-conde/project-gorgon/issues) |
 | **Stable reference & user guides** | this wiki (you are here) |
-| **Design rationale & agent plans** | [`docs/`](https://github.com/arthur-conde/project-gorgon/tree/main/docs) in the code repo |
+| **Design rationale** | [`docs/`](https://github.com/arthur-conde/project-gorgon/tree/main/docs) in the code repo |
+| **Finalized plans / implementation specs** | the [GitHub Issue](https://github.com/arthur-conde/project-gorgon/issues) body itself (local plan files are scratch, not committed) |
 
 ## Reference
 
@@ -38,4 +39,4 @@ Where things live across our four-tier system:
 | Roadmap / prioritisation state | The **Mithril Roadmap** Project (custom fields: Status, Priority, Effort, Target Version, Module) |
 | Architecture / process / how-to / user guide | This wiki |
 | Design rationale that co-evolves with code | [`docs/`](https://github.com/arthur-conde/project-gorgon/tree/main/docs) in the code repo |
-| An implementation spec for a follow-up agent | [`docs/agent-plans/`](https://github.com/arthur-conde/project-gorgon/tree/main/docs/agent-plans) — open with `**Tracked in:** #NN` |
+| An implementation spec / finalized plan for a follow-up agent | The **GitHub Issue body itself** — fold the full spec in so a spawned session is self-contained. GitHub is the only home for finalized plans; local plan files (`docs/agent-plans/`, `.claude/plans/`, temp) are thinking scratch, deleted once the implementation lands. |
