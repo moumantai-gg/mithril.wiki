@@ -22,6 +22,7 @@ Sections:
 - [Defeat-cooldown creatures](#defeat-cooldown-creatures)
 - [Scripted-event bosses](#scripted-event-bosses)
 - [Quest signals](#quest-signals)
+- [Weather (Vampirism sun-damage)](#weather-vampirism-sun-damage)
 
 ## General patterns
 
@@ -997,3 +998,87 @@ For #12, Mithril's signal is the absence of an offer plus the prior
   advances between stages, does `ProcessUpdateQuest` fire on each stage
   boundary? `ProcessCompleteQuest` only on the final stage? Need a
   multi-stage quest capture to confirm. **Verification owed.**
+
+---
+
+## Weather (Vampirism sun-damage)
+
+PG's **Vampirism** skill makes the player take damage in sunlight. The
+ambient weather condition gates whether that is happening, so weather is
+a real game-mechanic input — not cosmetic — for a Vampirism-safety
+feature.
+
+> **Module interest — Mithril.GameState + a future consumer.** A
+> deliberately *dumb* `Mithril.GameState.Weather` producer is shipped
+> (parser → `IPlayerWeatherTracker`, area-scoped tracker, Palantir
+> *World State → WEATHER* debug surface). It surfaces the raw condition
+> string + the opaque flag and does **no** sun-damage classification —
+> see *Why the producer must stay dumb* below. The Vampirism consumer
+> that owns the `(family, tier) → takes-damage` map is future work.
+
+### Event shape
+
+```
+[hh:mm:ss] LocalPlayer: ProcessSetWeather("<condition>", <bool>)
+```
+
+Single verb. Arg 1 is a quoted condition string; arg 2 is an opaque
+boolean. Captured samples: `ProcessSetWeather("Foggy", True)`,
+`ProcessSetWeather("Cloudy 1", …)`, `ProcessSetWeather("Cloudy 3", …)`.
+
+### Condition strings are tiered
+
+Conditions are **not** flat names — they carry an intensity tier:
+`"<Family> <N>"` (e.g. `Cloudy 1`, `Cloudy 3`). The lone `"Foggy"`
+sample suggested flat names; the `Cloudy N` captures disprove that. The
+full family list and tier range are unverified.
+
+### Weather is per-map
+
+Owner-confirmed: weather belongs to the map and does **not** carry from
+one map to the next. Mithril's tracker drops it on a map change and
+reads "unknown" until the new map emits its own `ProcessSetWeather`, so
+a foggy/sunny value never bleeds across a zone (the Vampirism-relevant
+failure mode). Whether PG re-emits weather on zone entry (a replay
+burst, like map pins) or only on genuine transitions is **Verification
+owed**.
+
+### Empirical Vampirism sun-damage map
+
+The damage outcome is decided by the **tier number, not the family
+name** — verified in-game 2026-05-18:
+
+| Condition  | Takes sun damage? |
+|------------|-------------------|
+| `Cloudy 1` | **yes**           |
+| `Cloudy 3` | **no**            |
+
+Within a family the relationship is monotonic so far (higher tier = more
+cloud cover = shaded/safe). The full `(family, tier) → takes-damage` map
+and the `Cloudy 2` boundary are not yet captured.
+
+### Why the producer must stay dumb
+
+A naive name-based rule (`condition contains "Cloudy"` ⇒ safe) is
+**wrong for half the observed tiers** — the player takes sun damage in
+`Cloudy 1`. Any classification baked into the GameState producer would
+already be incorrect, which is why it surfaces the raw string verbatim
+and leaves `(family, tier) → damage` to the consumer. Treat the
+condition+tier as an opaque key against an empirically-built table, not
+a parseable predicate.
+
+### Verification owed
+
+- **The opaque `Flag` bool.** Meaning unknown from samples (plausibly a
+  crossfade-vs-instant flag, or a login-resync vs. live-change flag).
+  Does a `False` form occur, and when?
+- **Zone-entry replay.** Does PG re-emit the current map's weather on
+  login / zone entry (replay burst), or only on a genuine change? The
+  tracker is idempotent + drop-on-map-change, which is correct under
+  either, but the catalog entry depends on knowing.
+- **Full condition vocabulary.** Families beyond `Cloudy`/`Foggy`
+  (`Clear`? rain/snow?), the tier range per family, and the `Cloudy 2`
+  damage boundary.
+- **Promotion to `log-patterns.json`.** Held back deliberately until the
+  grammar above is corpus-verified — the catalog is the settled
+  cross-tool contract; an unverified pattern must not cement a guess.
