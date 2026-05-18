@@ -29,7 +29,7 @@ Where things live across our four-tier system:
 ## User Guides
 
 - [Arwen](User-Guide-Arwen) — NPC favor module: gift observation, calibration tiers, hand-editing the rates file.
-- [Legolas](User-Guide-Legolas) — Survey module: map overlay, two modes (Survey + Motherlode), route optimizer, hotkeys.
+- [Legolas](User-Guide-Legolas) — Survey module: per-area map calibration, automatic absolute pin placement, two modes (Survey + Motherlode), route optimizer, hotkeys.
 
 ## Where does new content go?
 
