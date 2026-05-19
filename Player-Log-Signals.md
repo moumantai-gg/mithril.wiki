@@ -23,6 +23,7 @@ Sections:
 - [Scripted-event bosses](#scripted-event-bosses)
 - [Quest signals](#quest-signals)
 - [Weather (Vampirism sun-damage)](#weather-vampirism-sun-damage)
+- [Inventory mutations](#inventory-mutations)
 
 ## General patterns
 
@@ -43,6 +44,10 @@ can stay short.
 - **Item shape** in `ProcessAddItem` / `ProcessDeleteItem` is
   `<InternalName>(<instanceId>)`. The instance id correlates events
   across the same in-world item (e.g. a scroll's craft and later read).
+  Full grammar (the trailing `bool` distinguishing fresh allocation from
+  re-emit, `ProcessUpdateItemCode`'s packed code, vault transfer pairing,
+  the chat-side `[Status]` complement) lives in
+  [Inventory mutations](#inventory-mutations).
 - **`\n` in `ProcessBook` bodies** is the literal two characters
   backslash + n, not a real newline — the whole body is one string
   argument on a single log line.
@@ -1082,6 +1087,218 @@ a parseable predicate.
 - **Promotion to `log-patterns.json`.** Held back deliberately until the
   grammar above is corpus-verified — the catalog is the settled
   cross-tool contract; an unverified pattern must not cement a guess.
+
+## Inventory mutations
+
+The full grammar of how PG announces inventory changes across both
+`Player.log` and `ChatLogs/`. Mithril's `IInventoryService`
+([`Mithril.GameState.Inventory`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.GameState/Inventory/InventoryService.cs))
+consumes everything below to maintain the live `instanceId →
+(InternalName, StackSize, Confirmed)` map.
+
+### `ProcessAddItem(<InternalName>(<instanceId>), <slot>, <bool>)`
+
+The "an inventory item now exists at this id" announcement. Fires for
+loot, harvests, vault withdrawals, craft outputs, stack splits, and the
+session-replay flush at login / zone-change. Carries **no size field**.
+
+- `<InternalName>` — the same string used as `items.json`'s
+  `InternalName` (e.g. `MagicTooth`, not `Magic Tooth`).
+- `<instanceId>` — global monotonic counter; opaque, stable across
+  splits/merges/sessions, used as the key by `ProcessDeleteItem`,
+  `ProcessUpdateItemCode`, `ProcessRemoveFromStorageVault`. Empirically
+  shown to **not** bit-pack the stack size — multiple `x2` MagicTooth
+  ids share no common bits beyond the counter prefix.
+- `<slot>` — bag slot index, or `-1` for "auto-place." Observed values
+  are `-1` or small non-negative ints (`126`, `127`).
+- `<bool>` — **the fresh-vs-re-emit discriminator.** See below.
+
+#### The trailing `bool` (arg3) — fresh allocation vs re-emission
+
+Empirical contract from a 13 MB live `Player.log` sample:
+
+| arg3 | Meaning | Chat `[Status]` follows? |
+|---|---|---|
+| `True` | Fresh server-side allocation (loot, harvest, split-off, vault withdrawal — anything entering inventory from outside) | Yes |
+| `False` | Re-emission of an existing entity (zone change, login session-replay) | **No** |
+
+Distribution in the sample:
+
+```
+$ grep -E '^\[[0-9:]+\].*ProcessAddItem.*, False\)$' Player.log \
+    | awk -F'[][]' '{print $2}' | sort | uniq -c | sort -rn
+
+    128 21:38:49     ← zone change
+    127 21:12:34     ← zone change
+    127 21:04:50     ← zone change
+    127 20:01:18     ← login session-replay flush
+```
+
+All 509 `arg3=False` AddItems in the entire file land in exactly four
+single-second bursts — each ~127 items, i.e. the player's full
+inventory snapshot. Zero `False` values scattered across normal play.
+Same character had `arg3=True` on every loot/harvest/split/vault
+withdrawal during the session, and two specific ids appear as both:
+
+```
+[21:30:09] ProcessAddItem(MagicTooth(102484434), 126, True)    ← fresh vault withdrawal
+[21:38:49] ProcessAddItem(MagicTooth(102484434), -1, False)    ← re-emit in zone-change burst
+```
+
+Operational consequence: `arg3=False` ⇒ no `[Status]` chat partner is
+coming for this AddItem (a stranded queue slot under naive correlation).
+Mithril issue [#526](https://github.com/moumantai-gg/mithril/issues/526)
+tracks the `IInventoryService` fix.
+
+### `ProcessDeleteItem(<instanceId>)`
+
+The item at this id is gone. Fires when:
+
+- A stack is consumed entirely (eaten, planted, used up by a recipe).
+- A stack is absorbed by a merge into another bag stack (the absorbed
+  id dies, the survivor takes an `UpdateItemCode` for its new size).
+- A stack is deposited to vault (bag-side id deleted; vault-side
+  re-emerges on next withdrawal as a fresh AddItem with a new id).
+
+Carries no size or name — consumers must have already mapped the id
+via an earlier `ProcessAddItem` to know what was deleted.
+
+### `ProcessUpdateItemCode(<instanceId>, <code>, <bool>)`
+
+Authoritative for in-place stack-size mutations: splits (survivor side),
+merges (survivor side), consume-from-stack, recipe-decrements.
+
+`<code>` is a packed 32-bit value:
+
+| Bits | Field | Recovery |
+|---|---|---|
+| 31–16 (high 16) | `stackSize − 1` | `(code >> 16) + 1` |
+| 15–0 (low 16) | Per-item type code | `code & 0xFFFF` |
+
+The `-1` offset on the size half is because size 0 is meaningless, so
+the engine maps the encoded zero to size 1, buying one more
+representable value (max 65 536, far beyond any real cap).
+
+The low 16 bits are **not** the same TypeID used as the `items.json`
+key — for MagicTooth (items.json key `item_1114`) the encoded value is
+`0x041A = 1050`. Some other type-identifying integer the engine
+maintains. Reproducible per item type (same low-16 across all
+`UpdateItemCode` events for any MagicTooth id), so it's stable, just
+not the TypeID-as-known-by-reference-data. The high 16 bits are the
+load-bearing half; the low 16 is informationally redundant for size
+tracking (the InternalName from the paired AddItem already identifies
+the type).
+
+The trailing `bool` (arg3) is unidentified empirically — both `True`
+and `False` observed for size-increase and size-decrease mutations
+alike. Synthetic test fixtures use `True`; live real-world captures of
+splits and merges both showed `False`. Possibly a "first-UpdateCode
+after AddItem" flag, but unconfirmed.
+
+### `ProcessRemoveFromStorageVault(<vault-arg1>, <vault-arg2>, <instanceId>, <stackSize>)`
+
+Fires on vault-to-bag transfers. Carries the literal post-withdrawal
+stack size, authoritative when present.
+
+The `<instanceId>` is either:
+
+- The **bag-side** id (when withdrawing to an empty slot — paired with
+  a fresh `ProcessAddItem` for the same id, same timestamp).
+- The **vault-side** id (when merging into an existing bag stack — the
+  bag survivor takes an `UpdateItemCode`, the vault-side id is dropped
+  without ever being added to bag state).
+
+`IInventoryService` filters by "is this id already in `_map`?" to keep
+only the bag-side case.
+
+`<vault-arg1>` / `<vault-arg2>` are observed as `-37` / `-1` in
+withdrawal samples. Meaning not decoded — likely vault metadata
+(vault-instance id, container slot?). Bag-side correlation doesn't
+need them.
+
+### Chat `[Status]` complement (`ChatLogs/`)
+
+The `[Status]` channel carries the **count** for inventory additions —
+the one slice not encoded anywhere in `Player.log`. Two forms:
+
+```
+[Status] <DisplayName> added to inventory.            ← count = 1
+[Status] <DisplayName> x<N> added to inventory.       ← count = N
+```
+
+`<DisplayName>` is the player-facing item name (e.g. `Magic Tooth`),
+**not** the InternalName from `ProcessAddItem` (`MagicTooth`).
+Consumers must resolve via `items.json`'s `Name` field.
+
+When `[Status]` fires (and when it doesn't):
+
+| Action | Chat `[Status]` fires? |
+|---|---|
+| Loot / harvest pickup (fresh new bag entry) | ✓ |
+| Vault withdrawal into empty slot (fresh bag-side id) | ✓ |
+| Vault withdrawal merged into existing bag stack | ✓ (no fresh AddItem; just `UpdateItemCode` on survivor) |
+| Stack split (fresh split-off id) | ✓ |
+| Intra-bag merge (both sides already in inventory) | ✗ |
+| Intra-bag consume (`UpdateCode` shrink, no AddItem) | ✗ |
+
+Cleanly: chat `[Status]` fires whenever items enter your inventory
+from outside it, regardless of whether the destination is a fresh
+slot or a merge into an existing stack. It does not fire for purely
+intra-bag reorganization.
+
+### Replay asymmetry — load-bearing
+
+`IPlayerLogStream` replays the entire session backlog in-order ahead
+of any live line, no opt-out. `IChatLogStream` is **live-only** — no
+replay. Consequence: at cold start, every replayed `ProcessAddItem`
+flows through with no chat partner possible. For carryover stacks
+(in inventory before the current session) the initial size is
+unknowable from logs alone — only an items-export reconcile fills
+that gap.
+
+This asymmetry combined with chat-correlation by `InternalName` FIFO
+inside a 5 s window means cold-start mis-correlation between a
+carryover id and a live chat status is reachable; the arg3-driven
+fix in #526 closes that window for re-emit AddItems.
+
+### Decoded sample — stack splits across a 4-minute window
+
+Six rapid splits of a single MagicTooth source stack (id 109953434,
+10 → 1 across the sequence), with each split-off announced as a
+`[Status] Magic Tooth xN` chat line:
+
+```
+Player.log (UTC)                                                  Chat (local +1h)
+[21:30:11] ProcessAddItem(MagicTooth(109953434), 127, True)         22:30:11  x4   ← vault withdrawal
+           ProcessRemoveFromStorageVault(-37, -1, 109953434, 4)
+[21:31:31] ProcessUpdateItemCode(109953434, 525402, False)          22:31:31  x1   ← split off 1, survivor → 9
+           ProcessAddItem(MagicTooth(135107823), -1, True)
+[21:32:36] ProcessUpdateItemCode(109953434, 394330, False)          22:32:36  x2   ← split off 2, survivor → 7
+           ProcessAddItem(MagicTooth(135108467), -1, True)
+[21:32:40] ProcessUpdateItemCode(109953434, 263258, False)          22:32:40  x2   ← split off 2, survivor → 5
+           ProcessAddItem(MagicTooth(135108493), -1, True)
+[21:32:43] ProcessUpdateItemCode(109953434, 197722, False)          22:32:43  x1   ← split off 1, survivor → 4
+           ProcessAddItem(MagicTooth(135108510), -1, True)
+[21:33:59] ProcessUpdateItemCode(109953434, 1114, False)            22:33:59  x3   ← split off 3, survivor → 1
+           ProcessAddItem(MagicTooth(135109150), -1, True)
+```
+
+Note: `ChatLogs` timestamps are **local time**; `Player.log` is
+**UTC** — the asymmetry that was the root cause of
+[mithril#183](https://github.com/moumantai-gg/mithril/issues/183).
+
+### Verification owed
+
+- **`ProcessUpdateItemCode` arg3 semantics.** Real-world captures of
+  both splits and merges show `False`; synthetic tests use `True`.
+  Whether the flag carries any signal (first-UpdateCode-after-AddItem?
+  client-vs-server-initiated?) is unconfirmed.
+- **The low 16 bits of `code`.** Stable per item type but **not**
+  matching the `items.json` `item_<NNNN>` key. What table the engine
+  is keying off is unknown — likely an internal TypeID distinct from
+  the export-facing one.
+- **`ProcessRemoveFromStorageVault` arg1 / arg2.** Observed `-37` /
+  `-1`; meaning not decoded.
 
 ## Motherlode maps (Mining survey)
 
