@@ -1082,3 +1082,100 @@ a parseable predicate.
 - **Promotion to `log-patterns.json`.** Held back deliberately until the
   grammar above is corpus-verified — the catalog is the settled
   cross-tool contract; an unverified pattern must not cement a guess.
+
+## Motherlode maps (Mining survey)
+
+A **Mining** survey item ("… Motherlode Map") that range-locates a buried
+metal node. Distinct from the directional Geology/Treasure-Cartography
+surveys (which emit a named `<a>m <dir> and <b>m <dir>` line **and** a
+`ProcessMapFx((X,Y,Z),…)` absolute coordinate) and from the
+[[Treasure-System]] page's TSys augmentation / Treasure-Cartography skill
+— PG overloads "treasure"; these are unrelated systems. Decoded against a
+live capture (Kur Mountains; verified across a real farming session,
+2026-05-19) for Legolas Motherlode mode.
+
+> **Module interest — Legolas.** This is the sole signal source for
+> Motherlode triangulation. The grammar below is *load-bearing*: it
+> establishes there is **no per-map identity** in the log, which forces
+> the order-based read→treasure binding and the create-on-use model
+> (mithril#521; session lifecycle mithril#519).
+
+### Interaction sequence
+
+**Measuring read** (map *not* consumed — reusable until the dig):
+
+```
+[22:09:20] LocalPlayer: ProcessDoDelayLoop(1, Unset, "Using Kur Mountains Simple Metal Motherlode Map", 5305, AbortIfAttacked)
+[22:09:22] LocalPlayer: ProcessScreenText(ImportantInfo, "The treasure is 1285 meters from here.")
+```
+
+**Completing dig** (player standing on the node — consumes the map):
+
+```
+[15:48:28] LocalPlayer: ProcessDoDelayLoop(1, Unset, "Using Kur Mountains Simple Metal Motherlode Map", 5305, AbortIfAttacked)
+[15:48:29] LocalPlayer: ProcessDeleteItem(134820164)
+[15:48:29] LocalPlayer: ProcessUpdateSkill({type=Mining,raw=33,bonus=1,xp=265,tnl=1000,max=50}, True, 255, 0, 0)
+[15:48:29] LoadAssetAsync: miningnodesilvernophysics. …
+[15:48:29] Completed miningnodesilvernophysics. Status=Succeeded. … (part of MiningNodeSilverNoPhysics)
+```
+
+Use-line shape: `ProcessDoDelayLoop(<delaySec>, <verb>, "Using
+<ItemDisplayName>", <iconId>, AbortIfAttacked[, IsInteractorDelayLoop])`.
+The quoted text is `"Using " + item *display* name` (not the
+`InternalName`); the display name is **area + quality tier**
+("Kur Mountains Simple Metal Motherlode Map"; pg-data v470 has ~9
+variants across Kur/Ilmari/Gazluk × Simple…Superb). `<iconId>` = 5305
+for the metal family.
+
+### Measuring vs completing — the discriminator
+
+- Use **→ `ProcessScreenText("The treasure is N meters from here.")`**
+  (~1 s later; mirrored to ChatLogs as `[Status] The treasure is N
+  meters from here.`) = a **measuring read**. Distance only — no
+  direction, no name, no coordinate. There is **no `ProcessMapFx`**, so
+  no absolute target coordinate exists; the location is solvable only by
+  range-only multilateration across ≥3 read positions.
+- Use **→ `ProcessDeleteItem(<instanceId>)` within ~1 s with NO distance
+  line** = the **completing dig**. Also fires `ProcessUpdateSkill(
+  {type=Mining,…})` — **absent at skill cap**, so not a reliable anchor
+  — and spawns a node (`LoadAssetAsync: miningnode…` /
+  `MiningNode…NoPhysics`).
+
+### Loot is decoupled — items-found is a data ceiling
+
+The dig does **not** deliver loot; it *spawns a mining node*. The
+ore/slab/pyrite/gold comes from **mining that node afterward**, an
+arbitrary time later, as ordinary Mining `ProcessAddItem` output with
+**no log link** back to the motherlode. "Items found from a motherlode"
+is therefore **not derivable from any log signal** (`IInventoryService`
+or otherwise). The only sound session summary is **maps dug** (count of
+motherlode-map `ProcessDeleteItem`) **+ elapsed time**.
+
+### What's not signalled
+
+- **Per-map identity.** A stack of same-type maps emits byte-identical
+  use lines; the inventory `slot` is not in the line (and isn't the grid
+  the player arranges by). Read→treasure binding must be order-based
+  (declared-order / serial), not log-derived.
+- **The treasure coordinate.** Range only; no `ProcessMapFx`.
+- **The loot yield.** Decoupled via the spawned node (above).
+- **Per-read live position.** `LocalPlayer: ProcessNewPosition` is rare
+  (~7 in a 34 MB session) — the per-read fix must come from a feeder
+  (the `@me`/character-named pin, mithril#497, is the high-accuracy one),
+  not a position verb.
+
+### Verification owed
+
+- **Use-line verb token.** Live capture shows `Unset`; older synthetic
+  test fixtures used `UseItem`. Confirm the real vocabulary and whether
+  it varies by item/skill.
+- **Map-type vocabulary.** The ~9 names are pg-data v470 (metal family);
+  whether non-metal motherlode types or other areas exist is unconfirmed.
+- **Log rotation.** Live `Player.log` rotates mid-session (→
+  `Player-prev.log`); empirical decoding must scan rotations or the dig
+  data reads as "missing."
+- **`log-patterns.json` promotion.** These are **Player.log** signals;
+  the catalog covers **chat** parsers only (catalog-parity convention).
+  The catalogable line, if a chat parser is added, is the mirror
+  `[Status] The treasure is N meters from here.` — not the
+  `ProcessDoDelayLoop`/`ProcessDeleteItem` Player.log lines.
