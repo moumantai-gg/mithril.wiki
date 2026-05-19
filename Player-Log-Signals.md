@@ -54,6 +54,74 @@ can stay short.
 
 ---
 
+## Cross-source timestamp contract
+
+A load-bearing invariant every consumer needs to know up-front:
+**`Player.log` timestamps are UTC; `ChatLogs/*.log` timestamps are
+host-local.** The asymmetry is the root cause of
+[mithril#183](https://github.com/moumantai-gg/mithril/issues/183) and
+the design driver behind `PlayerLogClock` / `ChatLogClock` in
+`src/Mithril.Shared/Logging/`.
+
+The contract is **self-witnessing** on both sides:
+
+- Every Player.log login banner carries both the bracketed time and
+  the absolute UTC for that instant in the same line:
+  ```
+  [20:01:14] Logged in as character Emraell. Time UTC=05/19/2026 20:01:14. Timezone Offset 01:00:00
+  ```
+  The `Time UTC=…` value matches the `[HH:MM:SS]` bracket byte-for-byte
+  on every login banner observed, in every timezone.
+- The chat-side mirror of the same login banner carries the local
+  timestamp and the originating timezone offset:
+  ```
+  26-05-19 21:01:14    ... Logged In As Emraell. Server Laeth. Timezone Offset 01:00:00.
+  ```
+  `local − offset = Player.log UTC`, exactly.
+
+### Cross-machine corroboration (two-TZ proof)
+
+Verified against two independent machines on opposite-sign timezones
+(2026-05-19 captures):
+
+| Machine | Player.log UTC | Chat local | Offset | Reconstructed UTC |
+|---|---|---|---|---|
+| Arthur (UTC+1, 2026-05-19) | `[20:01:14]` | `26-05-19 21:01:14` | `+01:00:00` | `20:01:14 UTC` ✓ |
+| Arthur (UTC+1, 2026-05-19) | `[23:08:03]` | `26-05-20 00:08:03` | `+01:00:00` | `23:08:03 UTC` ✓ |
+| Alt (UTC−7, 2026-05-19) | `[16:36:04]` | `26-05-19 09:36:04` | `-07:00:00` | `16:36:04 UTC` ✓ |
+
+Opposite-sign offsets reproduce the same contract — the asymmetry is
+universal, not a machine-local quirk.
+
+### Chat-log files rotate by *local* date, not UTC date
+
+The Arthur 23:08:03 UTC login crosses local midnight (00:08:03 +01:00
+on May 20). The chat-side login banner for that event lands in
+`Chat-26-05-20.log` — a different file from the same session's earlier
+20:01:14 UTC events, which are in `Chat-26-05-19.log`. So a session
+that crosses local-midnight is split across two chat files in the same
+directory.
+
+Practical consequence: any "today's chat" lookup that wants to be
+timezone-correct has to glob the chat dir by *local* date, not derive
+the filename from a UTC stamp.
+
+### Consumer guidance
+
+- A `DateTime` from `Player.log` is UTC. Lift to `DateTimeOffset` with
+  `TimeSpan.Zero` (or use `PlayerLogClock` and let it emit a typed
+  value already).
+- A `DateTime` from a chat line is host-local. Lift to
+  `DateTimeOffset` with the **originating** machine's offset — for
+  live consumption the running machine's TZ is correct; for replay of
+  another machine's logs use the offset from the login banner
+  (`Timezone Offset HH:MM:SS`), not `TimeZoneInfo.Local`.
+- The two clocks already handle this internally; the contract is
+  documented here for direct log readers (debug tooling, MCP queries,
+  hand-investigation) that bypass the clock layer.
+
+---
+
 ## Words of Power
 
 Saruman uses only a slice of these signals today — the discovery
@@ -1284,8 +1352,10 @@ Player.log (UTC)                                                  Chat (local +1
 ```
 
 Note: `ChatLogs` timestamps are **local time**; `Player.log` is
-**UTC** — the asymmetry that was the root cause of
-[mithril#183](https://github.com/moumantai-gg/mithril/issues/183).
+**UTC**. See the
+[Cross-source timestamp contract](#cross-source-timestamp-contract)
+section above for the full invariant, two-machine corroboration, and
+the local-vs-UTC chat-file rotation rule (#183 root cause).
 
 ### Verification owed
 
