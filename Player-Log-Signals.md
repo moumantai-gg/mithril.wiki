@@ -1127,6 +1127,31 @@ The quoted text is `"Using " + item *display* name` (not the
 variants across Kur/Ilmari/Gazluk × Simple…Superb). `<iconId>` = 5305
 for the metal family.
 
+### Source — Player.log is canonical; the chat mirror is redundant
+
+Both streams carry the distance:
+
+```
+[20:08:57] LocalPlayer: ProcessDoDelayLoop(1, Unset, "Using Kur Mountains Simple Metal Motherlode Map", 5305, AbortIfAttacked)
+[20:08:58] LocalPlayer: ProcessScreenText(ImportantInfo, "The treasure is 1105 meters from here.")
+```
+
+and the chat side:
+
+```
+26-05-19 20:08:58	[Status] The treasure is 1105 meters from here.
+```
+
+The Player.log `ProcessScreenText(ImportantInfo, …)` is canonical; the chat `[Status]` line is a redundant mirror of the same datum. Consumers should subscribe to the Player.log line — **chat-side correlation is not required** for this signal. Reading both events from a single source (Player.log) means the use → distance pairing is bounded within one stream's monotonic order; there is no cross-source poll-skew, no second-resolution tie across two independently-tailed files, and no need for a `IChatLogStream` dependency on the consumer. Verified empirically across a four-use motherlode batch (Kur Mountains, 2026-05-19, 20:08:57–20:09:11): every `ProcessDoDelayLoop("Using …")` is followed by exactly one `ProcessScreenText(ImportantInfo, "The treasure is N meters from here.")` ~1 s later, in Player.log only — the chat mirror adds no information.
+
+`ProcessScreenText` more generally is the in-game banner channel. The three observed namespaces on this page are:
+
+| Namespace | Channel | Captured example |
+|---|---|---|
+| `GeneralInfo` | Re-loot banner (chest cooldown rejection) | `"You've already looted this chest! …"` |
+| `ErrorMessage` | Cooldown error (cow cooldown rejection) | `"You've already milked Bessie in the past hour."` |
+| `ImportantInfo` | Status banner — motherlode distance (and similar player-facing readouts) | `"The treasure is N meters from here."` |
+
 ### Measuring vs completing — the discriminator
 
 - Use **→ `ProcessScreenText("The treasure is N meters from here.")`**
