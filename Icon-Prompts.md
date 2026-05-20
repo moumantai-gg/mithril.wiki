@@ -2,27 +2,26 @@
 
 Prompts for generating module icons that match the Samwise / Legolas style set.
 
+> **Palette migration (2026-05-20).** The brand accent moved from warm gold `#D4A847` to cool mithril silver `#C8D4E0` after a hue collision with Project Gorgon's `Legendary` item color `#FAEF24`. Every prompt below is now written for the silver palette. The Samwise (sprout-in-hands) and Legolas (compass-and-bow) icons are kept as composition anchors but their *pigment* is silver now too — they need re-generation just like the rest of the set. The Attention overlay deliberately stays amber (see that section for why).
+
 ## Shared style header
 
 Prepend to each prompt:
-
-> Square 1024×1024 app icon. Near-black charcoal background (#1A1A1A) with a faint thematic texture. Warm amber-gold monochrome subject (#D4A74A to #E9B75A) with subtle grunge/paper grain. Thin gold circular border with a soft outer glow, centered composition, generous negative space. Flat semi-iconographic emblem, readable as a silhouette at 32px. No text, no lettering, no signatures. Consistent set style — companion icon to a pair already showing a plant cradled in hands and an archer's compass rose.
+> Square 1024×1024 app icon. Near-black charcoal background (#1A1A1A) with a faint thematic texture. **Cool mithril-silver monochrome subject (#C8D4E0 to #8FA0B8)** with subtle metallic grain — the subject should read as polished starlit silver, lightly luminescent, with the cool blue undertones of Tolkien's mithril metal. **Thin mithril-silver circular border with a soft outer glow**, centered composition, generous negative space. Flat semi-iconographic emblem, readable as a silhouette at 32px. **No warm tones, no amber, no yellow, no gold** — every element of the subject is rendered in the cool-silver ramp. No text, no lettering, no signatures. Consistent set style — companion icon to a pair already showing a plant cradled in hands and an archer's compass rose (both also rendered in the silver palette).
 
 ## Mithril · Shell (the app itself)
 
-The app icon. The shell sits one tier above the modules and shifts the subject palette accordingly — paste the shared style header above, then this block as the subject (the palette override line replaces the header's "Warm amber-gold monochrome subject" sentence):
+The app icon. The shell sits one tier above the modules but now shares the same cool-silver palette as the rest of the set — no override needed.
 
 ```
-Override: subject palette is cool mithril-silver (#C4D2E0 to #8FA0B8) instead of amber-gold. Charcoal background, gold circular border, and grunge texture as in the header.
-
 Subject: a single large polished mithril coin centered in the frame, struck with a six-pointed elven star at its face, the coin rendered in cool silver-white with subtle blue undertones and slightly luminescent. Fine engraved runic filigree traces the perimeter just inside the star — a nod to the dwarven smithwork mithril is most associated with. Faint concentric ripples radiate outward from the coin's rim as if it has just been set down on a still surface, and a small scattering of star-glints sits in the upper field picking up the coin's light. Faint background texture of interlocking mithril chain-mail rings, heavily muted so the coin remains the clear focal point.
 ```
 
 ## Samwise · Garden (gardening, crops, ripeness alarms)
 
-Already shipped — included here as a style anchor and for regeneration.
+Was shipped under the gold palette — included here as a style anchor and queued for re-generation in silver.
 
-Subject: two open hands cradled palm-up at the bottom of the frame, holding a young sprout that rises from between them. The sprout has a pair of broad side leaves and a small tulip-like bud at the top, with a faint radiant glow behind the bud. Faint grunge/paper grain across the whole shape. Slightly thicker gold circular border than the rest of the set.
+Subject: two open hands cradled palm-up at the bottom of the frame, holding a young sprout that rises from between them. The sprout has a pair of broad side leaves and a small tulip-like bud at the top, with a faint radiant glow behind the bud. Faint grunge/paper grain across the whole shape. Slightly thicker silver circular border than the rest of the set.
 
 ## Pippin · Gourmand (food & recipe tracking)
 
@@ -38,9 +37,9 @@ Subject: an open leather-bound tome resting flat, with a single radiant star ris
 
 ## Legolas · Survey (surveying, routes, map overlay)
 
-Already shipped — included here as a style anchor and for regeneration.
+Was shipped under the gold palette — included here as a style anchor and queued for re-generation in silver.
 
-Subject: an ornate eight-point compass rose centered in the frame, with long spiked arrows radiating N/S/E/W and a ring of smaller spokes between them. An elvish longbow, strung and drawn into a crescent, curves around the east side of the compass with decorative filigree along its length. A small "N" glyph sits at the top of the compass. Faint background texture of topographic contour lines and scattered pine-tree silhouettes. Thin gold circular border with a soft halo.
+Subject: an ornate eight-point compass rose centered in the frame, with long spiked arrows radiating N/S/E/W and a ring of smaller spokes between them. An elvish longbow, strung and drawn into a crescent, curves around the east side of the compass with decorative filigree along its length. A small "N" glyph sits at the top of the compass. Faint background texture of topographic contour lines and scattered pine-tree silhouettes. Thin silver circular border with a soft halo.
 
 ## Gandalf · Timers (alarms & timers)
 
@@ -48,7 +47,7 @@ Subject: a wizard's tall wooden staff standing upright beside a classical hourgl
 
 ## Bilbo · Storage (inventory management)
 
-Subject: the round green-door-shaped archway of a hobbit hole, shown as a gold outline, with a sturdy iron-banded treasure chest centered inside it. An old brass key rests across the chest's lid. Faint pattern of small crates and barrels in the background texture.
+Subject: the round green-door-shaped archway of a hobbit hole, shown as a silver outline, with a sturdy iron-banded treasure chest centered inside it. An old engraved key rests across the chest's lid. Faint pattern of small crates and barrels in the background texture.
 
 ## Silmarillion · Reference (in-app game-data browser — items, recipes, lore)
 
@@ -62,7 +61,7 @@ Subject: an open grimoire held upright, pages fanned, with glowing runes lifting
 
 ## Smaug · Vendor prices (NPC buy/sell price calibration)
 
-Subject: a dragon's clawed forefoot resting possessively atop a heaped pile of gold coins, gems, and a single ornate goblet tipped on its side. One serpentine eye glints from the upper field, half-lidded and watchful over the hoard. A scattering of coins tumbles forward from the pile into the lower frame. Faint pattern of stacked coins and scale-texture in the background.
+Subject: a dragon's clawed forefoot resting possessively atop a heaped pile of coins, gems, and a single ornate goblet tipped on its side. One serpentine eye glints from the upper field, half-lidded and watchful over the hoard. A scattering of coins tumbles forward from the pile into the lower frame. Faint pattern of stacked coins and scale-texture in the background. *(Note: the coins are rendered in silver per the shared header — the iconography is "vendor's hoard", not "literally gold pieces". The semantic of value comes from the heap, the goblet, and the dragon's posture, not from the pigment.)*
 
 ## Celebrimbor · Crafting (recipe planner & ingredient shopping list)
 
@@ -74,7 +73,7 @@ Subject: a single polished obsidian seeing-stone (palantír) resting in a low fo
 
 ## Shell settings (non-module sections)
 
-These are the three shell-owned entries at the top of the Settings sidebar. They share the same gold-on-charcoal style but skip the LOTR-character framing — the subjects are generic "tool" emblems.
+These are the shell-owned entries at the top of the Settings sidebar. They share the same silver-on-charcoal style but skip the LOTR-character framing — the subjects are generic "tool" emblems.
 
 ### Game folder
 
@@ -86,7 +85,7 @@ Subject: an open reference tome resting on a small pedestal, ribbon bookmark tra
 
 ### Icons
 
-Subject: an ornamented gilt picture frame centered in the composition, its corners finished with small laurel flourishes. Inside the frame sits a simple abstract emblem — a compass-star or monogrammed crest — standing in for "any module icon." Faint pattern of smaller empty frames in the background texture.
+Subject: an ornate picture frame centered in the composition, its corners finished with small laurel flourishes. Inside the frame sits a simple abstract emblem — a compass-star or monogrammed crest — standing in for "any module icon." Faint pattern of smaller empty frames in the background texture.
 
 ### Appearance
 
@@ -100,7 +99,7 @@ Subject: an ornate eight-point compass rose centered in the frame, its outer rin
 
 This is the Settings → Diagnostics panel for the perf-trace harness (see [`docs/perf-trace-schema.md`](https://github.com/arthur-conde/project-gorgon/blob/main/docs/perf-trace-schema.md)). Saved to `src/Mithril.Shell/Resources/perf-trace.ico` (+ a `.jpg` source for regeneration). Keep the subject distinct from the sidebar-footer *Diagnostics* icon (magnifying-glass-over-log-text), since both surfaces share the "Diagnostics" name and showing the same emblem twice is confusing.
 
-Subject: a tall apothecary's glass beaker centered in the frame, half-filled with a luminous amber fluid. A thin gold needle-gauge is mounted vertically along the beaker's left side, its single hand swept up toward a tick mark near the top. Behind the beaker, a stylized heartbeat / pulse line traces a single rising-falling-rising waveform across the full width of the frame, painted in slightly brighter gold. A small magnifying lens hangs from a fine chain to the right of the beaker, its glass catching one bright glint. Conveys "instrument the live thing and watch how it moves." Faint background texture of a millimetre-ruled grid like graph paper.
+Subject: a tall apothecary's glass beaker centered in the frame, half-filled with a luminous mithril-silver fluid (a slight cool-blue cast picks it up against the charcoal field). A thin needle-gauge is mounted vertically along the beaker's left side, its single hand swept up toward a tick mark near the top. Behind the beaker, a stylized heartbeat / pulse line traces a single rising-falling-rising waveform across the full width of the frame, painted in slightly brighter silver. A small magnifying lens hangs from a fine chain to the right of the beaker, its glass catching one bright glint. Conveys "instrument the live thing and watch how it moves." Faint background texture of a millimetre-ruled grid like graph paper.
 
 ## Shell sidebar footer buttons
 
@@ -120,7 +119,9 @@ Subject: a classic eight-tooth gear (cog) centered in the frame, with a smaller 
 
 ## Status overlays (system-tray + taskbar attention)
 
-These two icons drive the "user attention required" surface — a Windows taskbar overlay and a tray-icon swap when one or more modules have pending user input. They must read clearly at 16×16, so they ignore the shared style header (the gold border + grunge texture do not survive that small) and use a much simpler, higher-contrast composition. Both should be exported as multi-res `.ico` (16, 24, 32, 48, 64, 256) so Windows picks the right size for the taskbar overlay slot vs. the tray.
+These two icons drive the "user attention required" surface — a Windows taskbar overlay and a tray-icon swap when one or more modules have pending user input. They must read clearly at 16×16, so they ignore the shared style header (the silver border + grunge texture do not survive that small) and use a much simpler, higher-contrast composition. Both should be exported as multi-res `.ico` (16, 24, 32, 48, 64, 256) so Windows picks the right size for the taskbar overlay slot vs. the tray.
+
+> **Palette exception: the attention badge stays amber, not silver.** The rest of the icon set is cool mithril silver — but the attention badge needs to remain legible when composited *on top of* the silver Mithril coin (see Mithril-with-attention below), and silver-on-silver is unreadable. Amber is also the design system's canonical "attention / warn" semantic (`--warn #E0A030`), so the choice is consistent with how attention is treated everywhere else in the chrome. The hex moves from the old brand-gold `#D4A74A` to the design system's warn-amber `#E0A030`.
 
 ### Attention overlay (taskbar)
 
@@ -129,15 +130,15 @@ Used as `Window.TaskbarItemInfo.Overlay` whenever any module reports `AttentionC
 Saved to `src/Mithril.Shell/Resources/attention-overlay.ico`.
 
 ```
-Square multi-resolution icon (export 16, 24, 32, 48, 64, 256). Subject is a single solid filled circle filling ~85% of the canvas, painted in warm amber-gold (#D4A74A) with a slim 1-2px crisp white outer ring around it for contrast against arbitrary taskbar colors. A small darker amber inner highlight curves along the upper-left of the circle to give it a slight gem-like depth. Centered in the circle is a single bold white exclamation mark — a tall vertical bar tapering slightly toward the top, with a small square dot beneath. The exclamation mark must remain legible at 16px (no serifs, no flourishes, stroke weight ~3px relative to a 16px canvas). No background — fully transparent outside the circle. No text, no other glyphs, no border.
+Square multi-resolution icon (export 16, 24, 32, 48, 64, 256). Subject is a single solid filled circle filling ~85% of the canvas, painted in warn-amber (#E0A030) with a slim 1-2px crisp white outer ring around it for contrast against arbitrary taskbar colors. A small darker amber inner highlight curves along the upper-left of the circle to give it a slight gem-like depth. Centered in the circle is a single bold white exclamation mark — a tall vertical bar tapering slightly toward the top, with a small square dot beneath. The exclamation mark must remain legible at 16px (no serifs, no flourishes, stroke weight ~3px relative to a 16px canvas). No background — fully transparent outside the circle. No text, no other glyphs, no border.
 ```
 
 ### Mithril-with-attention (system tray)
 
 Used as the `tb:TaskbarIcon.Icon` whenever `AttentionAggregator.HasAttention` is true. It's the existing `mithril.ico` with the attention badge composited into the lower-right corner, baked in as a single icon so the swap is a one-property change with no GDI compositing on the dispatcher thread.
 
-Easiest path: take the existing `src/Mithril.Shell/Resources/mithril.ico` and inpaint the badge in an image editor (or via image-to-image with the prompt below). Re-export as multi-res `.ico` to `src/Mithril.Shell/Resources/mithril-attention.ico`. No need to regenerate the coin from scratch — the badge is the only change.
+Easiest path: take the silver-pigment `src/Mithril.Shell/Resources/mithril.ico` (post-migration) and inpaint the badge in an image editor (or via image-to-image with the prompt below). Re-export as multi-res `.ico` to `src/Mithril.Shell/Resources/mithril-attention.ico`. No need to regenerate the coin from scratch — the badge is the only change.
 
 ```
-Inpaint into the lower-right quadrant of the supplied image: a solid amber-gold filled circle (#D4A74A) at ~40% of the canvas width, with a crisp 2px white outer ring, a darker amber upper-left inner highlight, and a centered bold white exclamation mark (tall tapered bar with a square dot beneath, no serifs, stroke weight readable at 16px). The badge sits at the 4-5 o'clock position, slightly overlapping the gold border. Preserve the rest of the source image untouched. No text, no other glyphs.
+Inpaint into the lower-right quadrant of the supplied image: a solid warn-amber filled circle (#E0A030) at ~40% of the canvas width, with a crisp 2px white outer ring, a darker amber upper-left inner highlight, and a centered bold white exclamation mark (tall tapered bar with a square dot beneath, no serifs, stroke weight readable at 16px). The badge sits at the 4-5 o'clock position, slightly overlapping the silver border. Preserve the rest of the source image untouched. No text, no other glyphs.
 ```
