@@ -28,6 +28,7 @@ Sections:
 - [Inventory mutations](#inventory-mutations)
 - [Vendor interactions](#vendor-interactions)
 - [Motherlode maps (Mining survey)](#motherlode-maps-mining-survey)
+- [Mineral / Geology surveys (directional)](#mineral--geology-surveys-directional)
 
 ## General patterns
 
@@ -1663,3 +1664,156 @@ motherlode-map `ProcessDeleteItem`) **+ elapsed time**.
   The catalogable line, if a chat parser is added, is the mirror
   `[Status] The treasure is N meters from here.` — not the
   `ProcessDoDelayLoop`/`ProcessDeleteItem` Player.log lines.
+
+## Mineral / Geology surveys (directional)
+
+A **Surveying** skill action that awards a single-use **survey item**;
+opening the result populates the map with directional pins via
+`ProcessMapFx`; later **using** a placed survey invokes the **Geology**
+skill to dig up the named mineral and (often) a speed-bonus item.
+Distinct from [Motherlode maps](#motherlode-maps-mining-survey)
+(range-only, Mining skill, no per-map identity) and from the
+[Treasure System](Treasure-System) (TSys augmentation /
+Treasure-Cartography). Decoded against a live capture (Serbule,
+2026-05-20; 7 surveys placed → 18 dig-collects across two skill windows).
+
+> **Module interest — Legolas.** Today's `LogIngestionService`
+> consumes the chat mirror of these signals. The Player.log capture
+> below shows the canonical source — `ProcessMapFx` for placement (with
+> the directional readout *inline*) and `ProcessScreenText(ImportantInfo, …)`
+> for collect — plus `ProcessDeleteItem(<surveyItemId>)`, the keyed
+> "which specific survey was used" reference the chat side cannot
+> carry. Chat-side migration tracked in
+> [mithril#531](https://github.com/moumantai-gg/mithril/issues/531).
+> The relative-offset projection model the chat directional line was
+> historically read for is **retired** ([mithril#454](https://github.com/moumantai-gg/mithril/issues/454))
+> in favour of `ProcessMapFx`'s absolute `(X, Y, Z)`.
+
+### Interaction sequence
+
+**Phase 1 — Surveying skill awards a survey item** (`Surveying` XP fires):
+
+```
+[01:01:52] LocalPlayer: ProcessDoDelayLoop(5, UseTeleportationCircle, "Surveying", 5305, AbortIfAttacked)
+[01:01:57] LocalPlayer: ProcessAddItem(GeologySurveySerbule0(135276699), -1, True)
+[01:01:57] LocalPlayer: ProcessUpdateItemCode(<chargeId>, <code>, True)
+[01:01:57] LocalPlayer: ProcessUpdateRecipe(21000, 2)
+[01:01:57] LocalPlayer: ProcessUpdateSkill({type=Surveying,raw=44,bonus=3,xp=246,tnl=2000,max=50}, True, 25, 0, 0)
+```
+
+Survey-item `InternalName` shape: `GeologySurvey<Area><Tier>` (e.g.
+`GeologySurveySerbule0`). Structured — the chat mirror
+`[Status] Serbule Rubywall Mineral Survey added to inventory.` fuses
+area + mineral + tier into a display string.
+
+**Phase 2 — Opening survey results places directional pins**:
+
+```
+[01:57:43] LocalPlayer: ProcessMapFx((1800.00, 41.99, 1752.00), 25, 1, "Rubywall Crystal is here", ImportantInfo, "The Rubywall Crystal is 108m east and 558m north.")
+[01:57:45] LocalPlayer: ProcessMapFx((2248.00, 41.99, 1654.00), 25, 1, "Rubywall Crystal is here", ImportantInfo, "The Rubywall Crystal is 556m east and 460m north.")
+[01:57:47] LocalPlayer: ProcessMapFx((1601.00, 41.99, 1196.00), 25, 1, "Rubywall Crystal is here", ImportantInfo, "The Rubywall Crystal is 90m west and 2m north.")
+…
+```
+
+`ProcessMapFx` carries **both** the absolute world coordinate and the
+chat-mirrored directional readout as its **trailing string argument**.
+`PlayerLogIngestionService` already consumes the absolute `(X, Y, Z)`
+for pin placement; the directional string is right there in the same
+line if a consumer needs it. Shape:
+
+```
+ProcessMapFx(
+    (<X>, <Y>, <Z>),           # absolute world coord
+    <iconId>,                  # 25 for Geology survey pin
+    <bool>,                    # 1 in samples — meaning unconfirmed
+    "<tooltip>",               # e.g. "Rubywall Crystal is here"
+    ImportantInfo,             # screen-text channel (same value as ProcessScreenText)
+    "<directional readout>"    # chat-mirror — "The X is Nm DIR and Mm DIR."
+)
+```
+
+The chat mirror `[Status] The Rubywall Crystal is 108m east and
+558m north.` is **byte-identical** to the trailing string (minus the
+`[Status] ` prefix). Same "Player.log canonical, chat is a redundant
+mirror" framing as [Motherlode maps](#motherlode-maps-mining-survey),
+but the canonical line is `ProcessMapFx` rather than a standalone
+`ProcessScreenText`.
+
+**Phase 3 — Geology skill consumes the survey, awards the mineral**:
+
+```
+[01:59:38] LocalPlayer: ProcessDoDelayLoop(0.5, Unset, "Using Serbule Rubywall Mineral Survey", 5305, AbortIfAttacked)
+[01:59:39] LocalPlayer: ProcessUpdateItemCode(90774137, 525290, True)         # stack bump on existing Rubywall stack
+[01:59:39] LocalPlayer: ProcessDeleteItem(135276835)                          # survey item consumed
+[01:59:39] LocalPlayer: ProcessScreenText(ImportantInfo, "Rubywall Crystal collected!")
+[01:59:39] LocalPlayer: ProcessUpdateSkill({type=Geology,raw=24,bonus=3,xp=425,tnl=800,max=50}, True, 25, 0, 0)
+```
+
+With speed-bonus loot:
+
+```
+[02:00:24] LocalPlayer: ProcessUpdateItemCode(90774137, 656362, True)
+[02:00:24] LocalPlayer: ProcessDeleteItem(135277132)
+[02:00:24] LocalPlayer: ProcessAddItem(Azurite(135327554), -1, True)
+[02:00:24] LocalPlayer: ProcessScreenText(ImportantInfo, "Rubywall Crystal collected! Also found Azurite x2 (speed bonus!)")
+[02:00:24] LocalPlayer: ProcessUpdateSkill({type=Geology,…}, True, 25, 0, 0)
+```
+
+The `ProcessScreenText` payload is **byte-identical** to the chat
+`[Status]` line minus the `[Status] ` prefix, including the optional
+`Also found Y x<N> (speed bonus!)` tail.
+
+### Source — Player.log is canonical; chat is a redundant mirror
+
+| Chat `[Status]` line | Player.log equivalent |
+|---|---|
+| `<Survey item> added to inventory.` | `ProcessAddItem(<SurveyInternalName>(id), -1, True)` |
+| `The <Mineral> is <N>m DIR and <M>m DIR.` | **Trailing string arg of `ProcessMapFx`** (same line that carries `(X, Y, Z)`) |
+| `<Mineral> x<N> added to inventory.` | `ProcessAddItem(<MineralInternalName>(id), …)` *(fresh)* or `ProcessUpdateItemCode(id, code, True)` *(stack bump on existing inventory)* |
+| `<Mineral> collected!` | `ProcessScreenText(ImportantInfo, "<Mineral> collected!")` |
+| `<Mineral> collected! Also found <Bonus> x<N> (speed bonus!)` | same string, embedded in `ProcessScreenText(ImportantInfo, …)` |
+| `You earned <N> XP in Surveying / Geology.` | `ProcessUpdateSkill({type=Surveying\|Geology, …}, …)` |
+| *(no chat equivalent)* | `ProcessDeleteItem(<surveyInstanceId>)` ← keyed "which survey was used" |
+
+Single-stream `Sequence` ordering means the place → use → delete →
+collect flow is deterministically ordered within Player.log's monotonic
+order; no cross-source tiebreaker is needed.
+
+### Two skills, one item
+
+`ProcessUpdateSkill` `type=` discriminates which phase is firing:
+
+- `type=Surveying` → Phase 1, spot found, fresh survey item awarded.
+- `type=Geology`  → Phase 3, survey item consumed, mineral(s) gained.
+
+The `GeologySurvey…` `InternalName` reflects that the survey-item
+domain is Geology-skill-bound — Surveying *places* them, Geology
+*opens* them.
+
+### What's not signalled
+
+- **Phase 2 has no `ProcessDeleteItem`.** The survey item is *not*
+  consumed when results are opened and pins are placed — only Phase 3's
+  dig consumes it. So `ProcessMapFx` placement and `ProcessDeleteItem`
+  arrive on different timestamps for the same survey item id.
+- **Phase 2 emits a re-emit pulse on zone refresh.** The same 7
+  `ProcessMapFx` lines re-fired ~1 minute later in the sample capture
+  (presumed area-change replay); consumers must deduplicate by
+  coordinate or by survey-item id rather than treating each emission
+  as a fresh placement.
+- **Higher-tier survey areas.** `GeologySurveySerbule0` observed;
+  whether `…Serbule1`/area-tier variants follow the same pattern is
+  pg-data-suggested but unconfirmed in live capture.
+
+### Verification owed
+
+- **Tier digit semantics.** The `0` in `GeologySurveySerbule0` is
+  assumed area-tier but unconfirmed against a higher-tier sample.
+- **`ProcessUpdateRecipe(21000, N)` meaning.** Fires on each Surveying
+  result with a monotonically-increasing `N`; presumed a surveying
+  counter. Recipe key not cross-referenced to pg-data here.
+- **`ProcessMapFx` arg-2 (`iconId = 25`) and arg-3 (`bool = 1`)** —
+  shape verified, semantics inferred. The `25` value differs from the
+  `5305` icon-id seen on motherlode `ProcessDoDelayLoop` lines, which
+  suggests `ProcessMapFx`'s icon-id namespace is its own (probably the
+  map-pin icon, not the use-item icon).
