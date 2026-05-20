@@ -10,6 +10,8 @@ Modules that consume these signals today:
 
 - **Saruman** — Words of Power discovery + utterance.
 - **Samwise** — gardening (not documented here yet; living in code).
+- **Smaug** *(in flight)* — vendor pricing & purse calibration; consumes
+  the [Vendor interactions](#vendor-interactions) verbs.
 - **Gandalf** *(planned)* — repeatable-quest cooldowns and adjacent
   cooldown sources (see [gandalf-roadmap](https://github.com/arthur-conde/project-gorgon/blob/main/docs/gandalf-roadmap.md)).
 
@@ -24,6 +26,8 @@ Sections:
 - [Quest signals](#quest-signals)
 - [Weather (Vampirism sun-damage)](#weather-vampirism-sun-damage)
 - [Inventory mutations](#inventory-mutations)
+- [Vendor interactions](#vendor-interactions)
+- [Motherlode maps (Mining survey)](#motherlode-maps-mining-survey)
 
 ## General patterns
 
@@ -1369,6 +1373,174 @@ the local-vs-UTC chat-file rotation rule (#183 root cause).
   the export-facing one.
 - **`ProcessRemoveFromStorageVault` arg1 / arg2.** Observed `-37` /
   `-1`; meaning not decoded.
+
+## Vendor interactions
+
+Three Player.log verbs cover the NPC-vendor lifecycle: opening the
+screen, selling an item, and the vendor's resulting gold update. The
+buy direction is **not yet captured** in a sample scrape — see
+[Known unknowns](#vendor-known-unknowns).
+
+Consumed by **Smaug** ([smaug-roadmap](https://github.com/moumantai-gg/mithril/blob/main/docs/smaug-roadmap.md));
+canonical parser at
+[`src/Smaug.Module/Parsing/VendorLogParser.cs`](https://github.com/moumantai-gg/mithril/blob/main/src/Smaug.Module/Parsing/VendorLogParser.cs).
+
+### `ProcessVendorScreen` — vendor window opens
+
+```
+[hh:mm:ss] LocalPlayer: ProcessVendorScreen(
+    <entityId:int>,
+    <favorTier:enum>,
+    <vendorGoldCurrent:long>,
+    <goldResetAt:long>,
+    <vendorGoldCap:long>,
+    "<greeting>",
+    VendorInfo[],          # forSale
+    VendorInfo[],          # buyback / specials (TBD)
+    VendorInfo[],          # specials / training (TBD)
+    VendorPurchaseCap[],
+    [<categoryIds:int,…>], # negative ids, e.g. -1201, -1601, …
+    System.String[],
+    <activeCategory:int>   # e.g. -1601
+)
+```
+
+Field meanings (decoded against a live `Player.log`, 2026-05-19, UTC):
+
+| Pos | Field | Notes |
+|---|---|---|
+| 1 | `entityId` | World-instance id of the NPC, not an `npcs.json` key. **Same value** also appears as arg-1 of the immediately-preceding `ProcessTalkScreen(<entityId>, …)` and the earlier `ProcessStartInteraction(<entityId>, _, _, _, "NPC_<key>")`. The Start line is the **only** carrier of the stable NPC key — bind `entityId → NPC_<key>` there and stash it. |
+| 2 | `favorTier` | Bare enum token — `Despised`, `Disliked`, `Neutral`, `Tolerated`, `Liked`, `LikeFamily`, `SoulMates`, etc. Same vocabulary as elsewhere in the log. |
+| 3 | `vendorGoldCurrent` | Vendor's current purse, in copper. Decreases as the player sells. |
+| 4 | `goldResetAt` | **Unix epoch ms.** Stable per-vendor refresh anchor — the same value appears unchanged in every subsequent `ProcessVendorUpdateAvailableGold` line for the same vendor instance during the same refresh cycle. `0` means the vendor is at cap and has nothing pending (in that case `current == cap`). |
+| 5 | `vendorGoldCap` | Vendor's max purse, in copper. Per-NPC. |
+| 6 | `greeting` | Vendor flavour line — empty string `""` on revisits. Identifies the vendor template when an `entityId → NPC_<key>` binding has been lost (no preceding Start observed). |
+| 7-9 | `VendorInfo[]` | Three lists, all printed as the bare type token — the engine's `ToString` doesn't dump items inline. **Unrecoverable from the log.** If vendor stock content is needed, scrape it from a different surface (chat-side `ProcessShopMessage`, screen scraping, or static reference data). |
+| 10 | `VendorPurchaseCap[]` | Bare type token in the log, but the data **is recoverable** from `npcs.json` — see [Vendor purchase caps](#vendor-purchase-caps-recoverable-from-npcsjson). |
+| 11 | category-id list | Negative ints in `[…]` brackets. Stable per-vendor (e.g. armour vendors carry `-1201`, `-1101`, `-1301`, `-1401`). Meaning not decoded — likely category / item-class filters. |
+| 12 | `System.String[]` | Bare token; contents not surfaced. |
+| 13 | `activeCategory` | Negative int matching one of the entries in field 11. The category-tab the vendor screen opens to. |
+
+### `ProcessVendorAddItem` — player sold one item
+
+```
+[hh:mm:ss] LocalPlayer: ProcessVendorAddItem(<price:long>, <InternalName>(<instanceId:long>), <bool>)
+```
+
+Fires once per item sold. The `<instanceId>` matches the inventory
+item's instance id and pairs with a `ProcessDeleteItem(<instanceId>)`
+line emitted **on the same timestamp** (typically the immediately-preceding
+line). The price is the exact copper the vendor paid.
+
+The trailing `bool` is `False` in observed sell samples; its meaning is
+unconfirmed (possibly `wasFreshlyAdded` / `isBuyback` / similar).
+
+### `ProcessVendorUpdateAvailableGold` — vendor purse refresh
+
+```
+[hh:mm:ss] LocalPlayer: ProcessVendorUpdateAvailableGold(<vendorGoldCurrent:long>, <goldResetAt:long>, <vendorGoldCap:long>)
+```
+
+Fires after **each** sell transaction. Fields match positions 3 / 4 / 5
+of `ProcessVendorScreen` exactly:
+
+- `vendorGoldCurrent` — the vendor's purse *after* paying for the sold item.
+- `goldResetAt` — unchanged from the opening `ProcessVendorScreen` (this is the binding key between the opened screen and its updates).
+- `vendorGoldCap` — unchanged.
+
+### Observed sell-flow bracket
+
+End-to-end shape, single sell (Player.log line numbers from a real session, NPC entity id `14165`, item `TrophyWolfSkin`, sale price `750`):
+
+```
+[03:46:34] LocalPlayer: ProcessTalkScreen(14165, "", "Hey again! Need something?", "", […], System.String[], 0, Generic)
+[03:46:37] LocalPlayer: ProcessVendorScreen(14165, SoulMates, 3880, 1779831592324, 4000, "", VendorInfo[], VendorInfo[], VendorInfo[], VendorPurchaseCap[], [-1201,-1601,-1101,-1301,-1801,-1701,], System.String[], -1601)
+[03:46:43] LocalPlayer: ProcessDeleteItem(128544120)
+[03:46:43] LocalPlayer: ProcessVendorAddItem(750, TrophyWolfSkin(128544120), False)
+[03:46:43] LocalPlayer: ProcessVendorUpdateAvailableGold(3130, 1779831592324, 4000)
+```
+
+Notes from the trace:
+
+- Vendor purse went `3880 → 3130` (Δ −750), matching the sale price exactly. So vendor gold accounting is byte-accurate against the price field — no rounding, no hidden fee.
+- `goldResetAt = 1779831592324` (= 2026-05-27 17:53:12 UTC, ~7 days out) is **identical** in the screen-open line and the post-sell update line. Treat it as the per-refresh-cycle key, **not** a per-transaction value.
+- The `ProcessDeleteItem` carries the same instance id (`128544120`) as the `ProcessVendorAddItem` — the sold item moves from the player's inventory directly into the vendor's buyback inventory on the same instance id. (Same as the chest-loot bracket; see [Inventory mutations](#inventory-mutations).)
+
+### Resolving entityId → NPC key
+
+`ProcessVendorScreen` doesn't carry the NPC key; only the world-instance
+`entityId`. The same `entityId` appears as arg-1 of:
+
+- `ProcessStartInteraction(<entityId>, <uid>, <favor>, <bool>, "NPC_<key>")` — earliest in the bracket; **only** line that carries the stable `"NPC_<key>"` string token.
+- `ProcessTalkScreen(<entityId>, …)` — fires immediately before the vendor screen.
+
+A consumer should bind `entityId → NPC_<key>` on `ProcessStartInteraction`,
+keep it for the open-vendor session, and discard on `ProcessEndInteraction(<entityId>)`.
+
+The `"NPC_<key>"` string is **literally** the dictionary key in
+`npcs.json` (e.g. `NPC_Joe` → Joeh, the Serbule armour vendor) — no
+prefix stripping needed.
+
+### Vendor purchase caps (recoverable from `npcs.json`)
+
+Although `VendorPurchaseCap[]` in the log is unrecoverable, the caps
+themselves live in **`npcs.json` → `Services[].CapIncreases[]`** for any
+Service entry with `Type: "Store"`. Each entry is a colon-delimited
+triple `<favorTier>:<copperCap>:<categoryKeywords,…>`.
+
+Example from `NPC_Joe` (= entity `12307` in the sample log):
+
+```json
+{
+  "CapIncreases": [
+    "Despised:5000:Armor,Weapon",
+    "Friends:10000:Armor,Weapon",
+    "CloseFriends:20000:Armor,Weapon",
+    "BestFriends:40000:Armor,Weapon",
+    "LikeFamily:50000:Armor,Weapon",
+    "SoulMates:60000:Armor,Weapon"
+  ],
+  "Favor": "Despised",
+  "Type": "Store"
+}
+```
+
+Cross-check against the live log: `ProcessVendorScreen(12307, LikeFamily, 48637, ..., 50000, ...)`
+→ favor tier `LikeFamily`, cap `50000` — exactly the `LikeFamily:50000:Armor,Weapon`
+entry. The `vendorGoldCap` field (arg 5) in `ProcessVendorScreen` is the
+**effective** value for the player's current favor tier; `npcs.json` is
+the table the engine looks it up in.
+
+Caveat: some NPCs carry **multiple** Services entries each with their
+own `CapIncreases` (different category keywords). The category-id list
+(field 11 of `ProcessVendorScreen`) is the only log-side signal of which
+category slice the open vendor screen is showing — see [Known unknowns](#vendor-known-unknowns)
+for the decoding gap.
+
+<a name="vendor-known-unknowns"></a>
+### Known unknowns
+
+- **Buy flow.** No `ProcessVendorBuy…` or analogous purchase verb has been
+  observed in the sample log. The bracket for the player **buying** from
+  a vendor is uncaptured. (Hypothesis: `ProcessAddItem` on the player
+  side + a `ProcessVendorRemoveItem` on the vendor side, mirroring the
+  sell flow, but **unverified**.)
+- **`VendorInfo[]` is unrecoverable** *(not a TBD — a verdict).* All
+  three slots print as the bare type token; the engine's `ToString`
+  doesn't surface contents. The for-sale stock, buyback list, and
+  specials/training catalogue all have to come from a non-log surface
+  (chat-side message, screen scrape, or static reference data) if a
+  consumer needs them.
+- **Trailing `bool` on `ProcessVendorAddItem`.** Always `False` in sell
+  samples.
+- **Negative category-id list (field 11).** `-1201`, `-1601`, `-1101`,
+  `-1301`, `-1401`, `-1801`, `-1701`, `-2001`, `-2301`, `-1501` observed
+  across five vendor templates. Stable per-vendor; meaning not decoded.
+  These look like the log-side handle for the category-slice / Services
+  entry, but the mapping to `npcs.json` `Services[].CapIncreases[]`
+  category keywords (`Armor`, `Weapon`, …) is not established.
+- **`activeCategory` (last arg).** `-1601` in every observed open;
+  whether it varies by vendor or by player state is unknown.
 
 ## Motherlode maps (Mining survey)
 
