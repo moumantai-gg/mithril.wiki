@@ -1375,6 +1375,123 @@ the local-vs-UTC chat-file rotation rule (#183 root cause).
 - **`ProcessRemoveFromStorageVault` arg1 / arg2.** Observed `-37` /
   `-1`; meaning not decoded.
 
+## Effects
+
+Three Player.log verbs cover the live effect lifecycle on the local
+player. Mithril's `IPlayerEffectsStateService`
+([`Mithril.GameState.Effects`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.GameState/Effects/PlayerEffectsStateService.cs))
+consumes all three to maintain the live `catalogId → EffectState` map
+keyed by effect-catalog id. Sample density across 4 captures from
+`mithril-logs/sessions/2026-05/Player-2026-05-20-0002.log`: 252
+`ProcessAddEffects`, 478 combined `ProcessRemoveEffects` /
+`ProcessUpdateEffectName`.
+
+### `ProcessAddEffects(<targetCharId>, <sourceCharId>, "[<catalogId1>, <catalogId2>, ...]", <bool>)`
+
+Adds one or more effects to a character. The local-player line is
+prefixed `LocalPlayer:`; non-player targets fire under their own
+`<actor>:` prefix and are out of scope for the
+local-only `IPlayerEffectsStateService`.
+
+- `<targetCharId>` — character receiving the effects.
+- `<sourceCharId>` — character that applied them. `0` is the
+  "system / login-replay" sentinel (observed exclusively on
+  `arg4 == False` bursts); a value equal to `<targetCharId>` is the
+  "self-applied" tell for live applications.
+- The bracketed list contains **catalog ids** — the small ints from
+  `effects.json` (e.g. `302` = Performance Appreciation base,
+  `13303` = Metal Armor Suit Bonus). The list arrives as a quoted
+  string and commonly ends with a trailing comma (e.g. `"[15361, ]"`).
+- `<bool>` — the **fresh-vs-re-emit discriminator** (loosely parallels
+  `ProcessAddItem` arg3, see [§Inventory mutations](#inventory-mutations)):
+
+| arg4 | Meaning |
+|---|---|
+| `True` | Active application — covers genuine live applications (user actions) AND passive equipment-bonus re-applies fired by the gear-equip system at zone-load. Same shape; the service cannot distinguish them from the log alone. |
+| `False` | Login / zone-replay snapshot of *persistent* effects (food buffs, status conditions). `<sourceCharId>` is `0`. **NOT a complete snapshot of currently-active effects** — equipment-derived effects re-emit immediately afterwards as separate `True` adds. |
+
+Captured shape:
+
+```
+[20:01:17] LocalPlayer: ProcessAddEffects(25042203, 0, "[26015, 39006008, 53122008, 39532004, ...]", False)
+[20:01:19] LocalPlayer: ProcessAddEffects(25042203, 25042203, "[13303, ]", True)
+[20:08:06] LocalPlayer: ProcessAddEffects(25042203, 25026486, "[15361, ]", True)
+[21:39:35] LocalPlayer: ProcessAddEffects(25098977, 25098977, "[302, ]", True)
+```
+
+### `ProcessRemoveEffects(<targetCharId>, [<instanceId1>, <instanceId2>, ...])`
+
+Removes one or more effects from a character by **per-application
+instance id** (large ints, e.g. `259278`). The instance-id space is
+**distinct** from the catalog-id space used by Add. The bracketed
+list is **unquoted** (not a string literal).
+
+```
+[20:08:17] LocalPlayer: ProcessRemoveEffects(25042203, [259278,])
+[21:39:49] LocalPlayer: ProcessRemoveEffects(25098977, [259320,])
+```
+
+The catalog-id / instance-id bridge is exposed **only** via
+`ProcessUpdateEffectName` (below). Consumers cannot correlate a
+Remove back to its originating Add without one — the catalog-id-only
+majority (equipment bonuses, character traits) is therefore
+unremovable by id from the live-set's perspective. See
+`IPlayerEffectsStateService`'s "lingering-by-design" semantics for
+unnamed entries (issue #590 "Known unknowns").
+
+### `ProcessUpdateEffectName(<targetCharId>, <effectInstanceId>, "<displayName>")`
+
+Assigns a runtime-generated display name to a specific effect
+instance. Typically follows a same-timestamp `ProcessAddEffects` for
+effects that encode dynamic state in their label (level-tagged
+effects, named food buffs):
+
+```
+[21:39:35] LocalPlayer: ProcessAddEffects(25098977, 25098977, "[302, ]", True)
+[21:39:35] LocalPlayer: ProcessUpdateEffectName(25098977, 259320, "Performance Appreciation, Level 0")
+```
+
+Captures show Adds and Updates interleave 1:1 by emission order
+(e.g. `[302]` Add → Update `259320` → `[303]` Add → Update `259321`
+at the same instant), so under the live service's
+single-instance-per-catalog-id assumption the correlation is
+unambiguous: the Update names the most-recently-added un-named
+entry. **NOT emitted for every Add** — only for effects PG decides to
+name dynamically.
+
+### Verification owed
+
+- **Single-instance-per-catalog-id.** Captures don't show two
+  concurrent entries of the same catalog id on the player at the
+  same time, but the game's actual constraint is unconfirmed. The
+  service designs for single-instance (re-apply = timestamp refresh,
+  no duplicate Added); if duplicates ever surface, the store grows
+  to `Dictionary<int, List<EffectState>>`.
+- **`sourceCharId == 0`.** Observed only on `arg4 == False` snapshot
+  bursts. Hypothesis: "system / no applier on replay." Live
+  applications always carry a non-zero applier in captures. Worth
+  corroborating with a larger capture before treating `0` as a
+  stable sentinel.
+- **Effect expiration.** No `ProcessExpireEffects` verb observed.
+  Timed effects must expire silently; whether PG re-emits a snapshot
+  after expiration or simply omits expired entries on the next
+  zone-replay is uncaptured.
+- **`arg4 == True` conflation.** Genuine user-action applications
+  and passive equipment-bonus re-applies fired at zone-load share
+  the same shape. Consumers that need to distinguish (e.g. Pippin
+  Gourmand: was this Add a player ate-something event, or just a
+  zone-load re-emit?) must rely on a co-signal (e.g.
+  `IInventoryService.Deleted` on the same timestamp) rather than the
+  bool alone.
+- **`ProcessUpdateEffectName` ordering.** The "most-recently-added
+  un-named entry at the same char-id" correlation assumes Update
+  follows Add within the same instant. Verified in every captured
+  pair but not formally guaranteed by PG.
+- **Promotion to `log-patterns.json`.** Held back until the grammar
+  above is corpus-verified on a wider sample — the catalog is the
+  settled cross-tool contract; an unverified pattern must not cement
+  a guess.
+
 ## Vendor interactions
 
 Three Player.log verbs cover the NPC-vendor lifecycle: opening the
