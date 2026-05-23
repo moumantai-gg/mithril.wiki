@@ -127,6 +127,187 @@ the filename from a UTC stamp.
 
 ---
 
+## Session boundaries
+
+Every `Player.log` has four seams: process start, character-session
+start, character-session end, process end. The grammar is consistent
+across all observed captures, and there are clear discriminators that
+tell apart clean exits, app-quit-from-world, and (TBD) crashes.
+
+Verified against the `mithril-logs/ingest/` corpus — seven captures
+covering single login, same-character relog, cross-character relog,
+char-select-only, and fresh-file vs. rotation header cases.
+
+### Start of log (process start)
+
+`Player.log` line 1 is always:
+
+```
+Input System module state changed to: Initialized.
+```
+
+…immediately followed (within ~5 lines) by:
+
+```
+Initialize engine version: 6000.3.11f1 (3000ef702840)
+```
+
+The first **timestamped** line arrives at ~line 136 with a panel-load
+event (`ClearCursor(SelectionController)`). The first usable
+"client is ready for login" marker is:
+
+```
+[HH:MM:SS] Factories are initialized! Version: 0.5.18
+EVENT(Ok): factoriesInitialized
+```
+
+The pre-timestamp boot block contains stack-trace dumps with raw
+pointer addresses; these are ASLR-randomized and not stable across
+runs.
+
+#### Fresh-file vs. rotation — both produce identical first lines
+
+When the game launches:
+
+- If `Player.log` does not exist, a new one is created.
+- If `Player.log` exists, it is **renamed to `Player-prev.log`** (any
+  pre-existing `Player-prev.log` is overwritten), then a new
+  `Player.log` is created.
+
+**Both cases produce the same line 1 with no in-file rotation
+marker.** A parser cannot tell from log content alone whether
+rotation happened on this launch. The only rotation evidence is on
+the filesystem.
+
+Verified by diffing `ingest/just-startup.log` (deleted-file case)
+against `ingest/2-startup-no-file-delete.log` (rotation case) —
+only structural deltas were ASLR pointer addresses, timestamps,
+sequential Steam ticket numbers, and crash-residue upload timing.
+
+**Free secondary signal:** `Player-prev.log`'s presence — and
+whether its tail line is `Input System module state changed to:
+Shutdown.` — is a *"did the previous session end cleanly?"* check
+that requires no in-process tracking.
+
+### Start of character session
+
+The seam is a tight 5-line burst. Line 2 carries the canonical
+identity (and is the same line cited as the cross-source timestamp
+witness above):
+
+```
+[HH:MM:SS] Vivox - LoginAsync(<CharName>)
+[HH:MM:SS] Logged in as character <CharName>. Time UTC=MM/DD/YYYY HH:MM:SS. Timezone Offset HH:MM:SS
+EVENT(Ok): loginCharacter, numChars=N
+[HH:MM:SS] New Network State: PickingCharacter -> JoinedArea)
+[HH:MM:SS] LOADING LEVEL Area<Zone>
+```
+
+The world is fully ready for in-game events at:
+
+```
+[HH:MM:SS] New Network State: JoinedArea -> InitializedArea)
+```
+
+…typically ~3–5 seconds after `LOADING LEVEL Area<Zone>`.
+
+**Anchor for per-character identity:** the `Logged in as character`
+line. Unambiguous, carries the character name, pins UTC ↔ local
+offset inside the same log stream (see [Cross-source timestamp
+contract](#cross-source-timestamp-contract)).
+
+**Anchor for per-process identity (NOT per character):**
+`Steam auth succeeded. We are using ticket #N` in the pre-character
+boot block. The ticket is held for the *entire process lifetime* and
+does **not** cycle when the player Logs out and back in (as the same
+character or a different one). Confirmed by
+`ingest/startup-login-logout-login-logout-quit-2-chars.log` where
+ticket #16 spans Emraell → Logout → Haniel → Logout → Quit.
+
+#### Per-connect handshake (before character pick)
+
+Between `factoriesInitialized` and the character-pick burst above,
+the connect handshake unfolds:
+
+```
+[HH:MM:SS] New Network State: Unconnected -> Connecting)
+Connecting to s4.projectgorgon.com port 9002
+[HH:MM:SS] Connect succeeded!
+EVENT(Ok): connected, url=s4.projectgorgon.com, port=9002
+[HH:MM:SS] New Network State: ConnectedButNotLoggedIn -> LoggingIn)
+[HH:MM:SS] New Network State: Connecting -> ConnectedButNotLoggedIn)
+[HH:MM:SS] New Network State: LoggingIn -> LoggedInButNoCharacters)
+[HH:MM:SS] New Network State: LoggedInButNoCharacters -> GotCharacters)
+[HH:MM:SS] LOADING LEVEL ChooseCharacter
+```
+
+⚠️ The `Connecting -> ConnectedButNotLoggedIn` transition is logged
+*after* `ConnectedButNotLoggedIn -> LoggingIn`. Consumers cannot
+rely on strict state-machine ordering of these lines.
+
+### End of character session
+
+`New Network State: InitializedArea -> Unconnected)` always fires on
+a clean character-session end. The next ~2 lines discriminate the
+flavour:
+
+| Sequence after `InitializedArea -> Unconnected` | Interpretation |
+|---|---|
+| `LOADING LEVEL ` *(empty payload)* + `Logged out of Vivox successfully!` + `SetPanel(WaitScreen)` → `SetPanel(ServerSelect)` | Clean in-game **Logout** — returns to char-select. |
+| `LOADING LEVEL ReconnectToServer`, preceded by `Cancelling Steam Auth Session Ticket #N` + `Shutting down cleanly.` | **App quit from in-world** — character session was active when shutdown fired. |
+| *(no `InitializedArea -> Unconnected` at all, just shutdown)* | App quit from char-select or login screen — no character session was active. |
+
+The blank `LOADING LEVEL ` is **not** a level load — it's the
+in-game-Logout marker. Likewise `LOADING LEVEL ReconnectToServer` is
+**not** a real level — it's the abrupt-termination flag for sessions
+that were still in-world when shutdown began.
+
+### End of log (process end)
+
+A clean exit always finishes with three lines:
+
+```
+Input System module state changed to: ShutdownInProgress.
+Input System polling thread exited.
+Input System module state changed to: Shutdown.
+```
+
+…with `Shutdown.` being the absolute last line. Immediately before
+the input-system shutdown block, on a user-initiated quit:
+
+```
+Cancelling Steam Auth Session Ticket #N
+Shutting down cleanly.
+```
+
+**Truncation signal (provisional):** absence of the
+`Input System module state changed to: Shutdown.` tail implies the
+process was killed before clean shutdown — crash, force-close, power
+loss, BSOD. Confirmation requires the still-outstanding crash/kill
+capture below.
+
+### Crash / involuntary disconnect — captures TBD
+
+Two unhappy paths not yet covered by the corpus:
+
+- **Crash / kill** — terminate the game process mid-session (Task
+  Manager force-close or simulated crash). Open questions: does the
+  file truncate at the last fully-flushed line, or mid-line? Is
+  there a unique "session crashed" marker emitted just before the
+  truncation, or is the only signal the missing `Shutdown.` tail?
+- **Network disconnect** — pull the network mid-session and let the
+  client time out. Open questions: does
+  `InitializedArea -> Unconnected` fire as on a voluntary logout, or
+  is there a distinct transition (e.g.
+  `InitializedArea -> Reconnecting`)? Does the client retry visibly
+  in the log?
+
+These are required before any consumer (replay tools, gap-detection
+logic, session-bracketing parsers) can claim full coverage of the
+session-boundary grammar.
+
+---
+
 ## Words of Power
 
 Saruman uses only a slice of these signals today — the discovery
