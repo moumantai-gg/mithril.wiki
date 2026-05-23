@@ -18,6 +18,7 @@ Modules that consume these signals today:
 Sections:
 
 - [Words of Power](#words-of-power)
+- [Gardening almanac](#gardening-almanac)
 - [Static treasure chests](#static-treasure-chests)
 - [LootChestN family (modal-rejection chests)](#lootchestn-family-modal-rejection-chests)
 - [Wild gathering cooldowns (cows, trees)](#wild-gathering-cooldowns-cows-trees)
@@ -466,6 +467,130 @@ Known effects observed in captured logs:
 This list is not exhaustive — the in-game list is longer. The module
 doesn't need a catalog because the game ships the effect text inside the
 discovery ProcessBook body itself.
+
+---
+
+## Gardening almanac
+
+The in-game **Gardening Almanac** is opened via a
+`ProcessStartInteraction` against an almanac entity in the world (the
+specific entity name / negative-id signature is **verification owed** —
+see open questions below). When opened, PG emits a single `ProcessBook`
+line carrying the current and upcoming seasonal-bonus events. This is
+the only known signal that surfaces the seasonal-bonus calendar to log
+consumers — the schedule is otherwise invisible outside the in-game UI.
+
+Mithril does not consume this today (no `GardenSeasonStateService` or
+similar). Samwise treats gardening events line-by-line and is unaware
+of seasonal bonuses.
+
+### Event shape
+
+```
+[23:08:30] LocalPlayer: ProcessBook(
+  "Gardening Almanac",
+  "<h1>Current Gardening Events:</h1>
+   <indent=20><h2>Squash Season in Rahu</h2></indent>
+   <indent=20>Squashes grown in the Rahu area will yield an extra squash at harvest.</indent>
+   <indent=20><i>Ends in 4 hours 51 minutes</i></indent>
+
+
+   <h1>Upcoming Gardening Events:</h1>
+   <indent=20><h2>Green Pepper Season in Serbule</h2></indent>
+   <indent=20>Green peppers grown in the Serbule area will yield an extra green pepper at harvest.</indent>
+   <indent=20><i>Starts in 4 hours 51 minutes</i></indent>
+
+   <indent=20><h2>Desert Rose Season in Eltibule</h2></indent>
+   <indent=20>Desert roses grown in the Eltibule area will yield an extra desert rose at harvest.</indent>
+   <indent=20><i>Starts in 1 day 4 hours</i></indent>",
+  "GardeningAlmanac",
+  "", "", False, False, False, False, False, "")
+```
+
+Same 11-argument `ProcessBook(title, body, kind, "", "", bool×5, "")`
+shape as the [Words of Power](#words-of-power) discovery book — sibling
+parsers, different `kind` discriminator (`"GardeningAlmanac"` vs the WoP
+discovery's).
+
+### Body grammar
+
+The body is one string argument that decomposes into two `<h1>` blocks:
+
+- `<h1>Current Gardening Events:</h1>` — active bonuses.
+- `<h1>Upcoming Gardening Events:</h1>` — scheduled bonuses.
+
+Each block contains zero or more event groups. Per group, three
+indented lines:
+
+| Element | Format |
+|---|---|
+| Heading | `<indent=20><h2><Crop> Season in <Area></h2></indent>` |
+| Description | `<indent=20><Crops> grown in the <Area> area will yield an extra <crop> at harvest.</indent>` |
+| Time delta | `<indent=20><i>(Ends\|Starts) in <duration></i></indent>` |
+
+Duration grammar (from the sample): `<N> hours <M> minutes` /
+`<N> day <M> hours`. Plural/singular agreement on the units is
+**verification owed** (does "1 hours" appear, or "1 hour"?).
+
+### Decoded sample (2026-05-23 capture)
+
+| State | Crop | Area | Time remaining |
+|---|---|---|---|
+| Active | Squash | Rahu | Ends in 4h 51m |
+| Upcoming | Green Pepper | Serbule | Starts in 4h 51m |
+| Upcoming | Desert Rose | Eltibule | Starts in 1d 4h |
+
+The Squash-ends and Green-Pepper-starts deltas match to the minute,
+implying back-to-back rotation (one event ends as the next begins —
+the bonus calendar is a continuous schedule, not interleaved gaps).
+
+### Trigger
+
+`ProcessStartInteraction(<almanac-entity>)` against the in-game
+Gardening Almanac book entity. Exact entity name and the negative
+interactor id are **verification owed** — capture pending.
+
+Consequence: this is a **pull-on-UI-open** signal, not a push. A
+consumer that wants seasonal-bonus data has to either (a) prompt the
+user to open the almanac at boot / periodically, or (b) cache the most
+recent ProcessBook observation and treat it as stale after some TTL.
+The almanac itself is the only known source — there is no auto-emit on
+event-boundary transitions (also verification owed; needs a capture
+straddling a Squash-→-Green-Pepper rollover).
+
+### What's not signalled
+
+- **Bonus magnitude.** The body's prose says "an extra squash" — is
+  every bonus exactly +1 of the crop, or do other events use different
+  multipliers / different bonus mechanics (rare-yield boost, growth-
+  speed boost, water-cooldown reduction)? Needs sampling across more
+  event types.
+- **Plot vs. seed area.** "Squashes grown in the Rahu area" — does the
+  game key the bonus by the *plot's* zone (where the planter is) or by
+  some "seed origin" attribute? Matters for Samwise's plot-tracking
+  model.
+- **Event-boundary transitions.** Does anything fire when the Squash
+  bonus ends and the Green Pepper bonus begins, or is the only way to
+  notice a transition to re-open the almanac?
+- **Empty-calendar state.** Does the body emit with empty `<h1>` blocks
+  when no events are active / upcoming, or does PG omit the block
+  entirely?
+
+### Verification owed
+
+- **Trigger signature** — `ProcessStartInteraction(<entity>, <id>)` for
+  the almanac book. Capture is queued; user flagged it as the next
+  thing to record.
+- **Duration plural agreement** — `1 hour` vs `1 hours`, `1 day` vs
+  `1 days`.
+- **Multiplier shape** — does a bonus other than `+1 <crop>` exist in
+  the wild?
+- **Empty-state body** — does the line emit when no events are active?
+
+Once filled in, this section should pair with a Mithril issue for a
+`GardenSeasonStateService` (sibling of the celestial moon-phase
+producer, #490) that consumes the parsed body and exposes
+`Active` / `Upcoming` event lists to Samwise.
 
 ---
 
