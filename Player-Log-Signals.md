@@ -544,19 +544,103 @@ The Squash-ends and Green-Pepper-starts deltas match to the minute,
 implying back-to-back rotation (one event ends as the next begins —
 the bonus calendar is a continuous schedule, not interleaved gaps).
 
-### Trigger
+### Interaction bracket
 
-`ProcessStartInteraction(<almanac-entity>)` against the in-game
-Gardening Almanac book entity. Exact entity name and the negative
-interactor id are **verification owed** — capture pending.
+Opening the almanac in-game produces a tight ~1-second bracket:
 
-Consequence: this is a **pull-on-UI-open** signal, not a push. A
-consumer that wants seasonal-bonus data has to either (a) prompt the
-user to open the almanac at boot / periodically, or (b) cache the most
-recent ProcessBook observation and treat it as stale after some TTL.
-The almanac itself is the only known source — there is no auto-emit on
-event-boundary transitions (also verification owed; needs a capture
-straddling a Squash-→-Green-Pepper rollover).
+```
+[hh:mm:ss] LocalPlayer: ProcessFirstEverInteraction("AlmanacGardening:0;false;false;0;0;")
+[hh:mm:ss] LocalPlayer: ProcessStartInteraction(-163, 5, 0, False, "AlmanacGardening")
+[hh:mm:ss] LocalPlayer: ProcessDoDelayLoop(1, Read, "Reading Almanac...", 0, AbortIfAttacked, IsInteractorDelayLoop)
+[hh:mm:ss] <engine sound noise — SkillBook_Reading>
+[hh:mm:ss+1] LocalPlayer: ProcessBook("Gardening Almanac", "<body>", "GardeningAlmanac", "", "", False, False, False, False, False, "")
+[hh:mm:ss+1] ShowBook("Gardening Almanac", "GardeningAlmanac"). Current book is null
+[hh:mm:ss+1] LocalPlayer: ProcessEndInteraction(-163)
+```
+
+Stable structural facts:
+
+- **Entity name token:** `"AlmanacGardening"` (Unity GameObject /
+  prefab name). Whether the same token is used by every almanac in
+  every zone, or whether zone-specific almanacs use suffixed names, is
+  unverified — needs a capture from a second almanac.
+- **Negative interactor id:** `-163` in the sample capture. Per the
+  [General patterns](#general-patterns) note, negative ids are stable
+  within a session for fixed-world objects but reused by other
+  interactors elsewhere. Don't key off the bare id; the
+  `"AlmanacGardening"` name string is the anchor.
+- **Delay loop:** `Read` action, "Reading Almanac…", 1 second. The
+  `ProcessBook` line lands at the *end* of the delay, so the bracket
+  is ~1 s long even on a no-op open.
+- **Bracket close:** `ProcessEndInteraction(<same id>)` immediately
+  after `ShowBook`.
+
+`ProcessFirstEverInteraction("AlmanacGardening:0;false;false;0;0;")`
+follows the standard packed-descriptor shape — same `:0;false;false;0;0;`
+trailer seen on the [Static treasure chests](#static-treasure-chests)
+ProcessFirstEverInteraction. Treat as informational only; the
+`ProcessStartInteraction` line is the authoritative interaction marker.
+
+### Trigger semantics — pull-on-UI-open
+
+This is a **pull** signal, not a push. The `ProcessBook` line fires
+only when the player physically interacts with an in-world almanac
+entity; there is no auto-emit on event-boundary transitions or
+periodic refresh (verification owed for the latter; an
+across-boundary capture would confirm).
+
+A consumer that wants seasonal-bonus data has to either:
+
+1. Prompt the user to open the almanac at boot / periodically, then
+   parse on the next `ProcessBook` observation.
+2. Cache the most recent observation and treat it as stale after some
+   TTL — but then "stale" needs to compare against the embedded
+   `Ends in / Starts in` deltas, which are *relative to the moment
+   PG emitted the line*, so the cache has to record the observation's
+   wall-clock UTC and compute current state from there.
+
+### Decoded samples
+
+Two captures, ~3 hours apart (2026-05-23):
+
+**Capture 1 — `[23:08:30]`:**
+
+| State | Crop | Area | Time remaining |
+|---|---|---|---|
+| Active | Squash | Rahu | Ends in 4 hours 51 minutes |
+| Upcoming | Green Pepper | Serbule | Starts in 4 hours 51 minutes |
+| Upcoming | Desert Rose | Eltibule | Starts in 1 day 4 hours |
+
+**Capture 2 — `[02:08:09]`:**
+
+| State | Crop | Area | Time remaining |
+|---|---|---|---|
+| Active | Escarole | Serbule | Ends in 1 hour 51 minutes |
+| Upcoming | Potato | Gazluk | Starts in 1 hour 51 minutes |
+| Upcoming | Violet | Eltibule | Starts in 1 day 1 hour |
+
+Two observations across the pair:
+
+- **Calendar depth ≫ 3.** Capture 2's crop set (Escarole / Potato /
+  Violet) is entirely disjoint from Capture 1's (Squash / Green Pepper
+  / Desert Rose). The 3-event visible window is a rolling slice, not
+  the full rotation.
+- **Back-to-back rotation confirmed across crops.** Capture 2's
+  Escarole-ends and Potato-starts deltas match to the minute (both
+  1h 51m), same shape as Capture 1. No idle gaps between events.
+
+### Duration grammar
+
+Confirmed from Capture 2's `Ends in 1 hour 51 minutes` and
+`Starts in 1 day 1 hour`:
+
+- Singular `hour` / `day` when N = 1.
+- Plural `hours` / `days` when N > 1.
+- Two-part format: `<N> <unit1> <M> <unit2>` (e.g. `4 hours 51 minutes`,
+  `1 day 4 hours`). Whether single-unit forms ever appear (e.g.
+  `5 minutes` alone, or `1 day` alone) is **verification owed** — a
+  capture inside the last minute / first minute of an event would
+  show this.
 
 ### What's not signalled
 
@@ -569,23 +653,26 @@ straddling a Squash-→-Green-Pepper rollover).
   game key the bonus by the *plot's* zone (where the planter is) or by
   some "seed origin" attribute? Matters for Samwise's plot-tracking
   model.
-- **Event-boundary transitions.** Does anything fire when the Squash
-  bonus ends and the Green Pepper bonus begins, or is the only way to
-  notice a transition to re-open the almanac?
+- **Event-boundary transitions.** Does anything fire when the active
+  event ends and the next begins, or is the only way to notice a
+  transition to re-open the almanac?
 - **Empty-calendar state.** Does the body emit with empty `<h1>` blocks
   when no events are active / upcoming, or does PG omit the block
-  entirely?
+  entirely? (Unlikely to occur given the observed back-to-back rotation,
+  but worth confirming.)
+- **Single-unit duration forms.** Does PG drop the second unit when
+  the second component is 0 — i.e. exactly on the hour, does it say
+  `Ends in 4 hours` instead of `Ends in 4 hours 0 minutes`?
 
 ### Verification owed
 
-- **Trigger signature** — `ProcessStartInteraction(<entity>, <id>)` for
-  the almanac book. Capture is queued; user flagged it as the next
-  thing to record.
-- **Duration plural agreement** — `1 hour` vs `1 hours`, `1 day` vs
-  `1 days`.
-- **Multiplier shape** — does a bonus other than `+1 <crop>` exist in
-  the wild?
-- **Empty-state body** — does the line emit when no events are active?
+- **Per-almanac entity-name stability.** Capture from an almanac in a
+  different zone — same `"AlmanacGardening"` token, or zone-suffixed?
+- **Multiplier shape** — does a bonus other than `+1 <crop>` exist?
+  Needs sampling across more event types.
+- **Empty-calendar body** — does the line emit when no events are
+  active?
+- **Single-unit duration forms** — see "What's not signalled."
 
 Once filled in, this section should pair with a Mithril issue for a
 `GardenSeasonStateService` (sibling of the celestial moon-phase
