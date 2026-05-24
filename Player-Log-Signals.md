@@ -693,10 +693,6 @@ Confirmed from Capture 2's `Ends in 1 hour 51 minutes` and
 - **Empty-calendar body** — does the line emit when no events are
   active?
 - **Single-unit duration forms** — see "What's not signalled."
-- **Long-duration rounding rule** — the "1 day 1 hour" value was
-  unchanged across captures 8 minutes apart. Does it tick on the hour
-  boundary, on the minute, or only when the displayed value crosses a
-  rounding threshold (e.g. 25h-30m)?
 
 Once filled in, this section should pair with a Mithril issue for a
 `GardenSeasonStateService` (sibling of the celestial moon-phase
