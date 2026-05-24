@@ -561,14 +561,16 @@ Opening the almanac in-game produces a tight ~1-second bracket:
 Stable structural facts:
 
 - **Entity name token:** `"AlmanacGardening"` (Unity GameObject /
-  prefab name). Whether the same token is used by every almanac in
-  every zone, or whether zone-specific almanacs use suffixed names, is
-  unverified — needs a capture from a second almanac.
-- **Negative interactor id:** `-163` in the sample capture. Per the
-  [General patterns](#general-patterns) note, negative ids are stable
-  within a session for fixed-world objects but reused by other
-  interactors elsewhere. Don't key off the bare id; the
-  `"AlmanacGardening"` name string is the anchor.
+  prefab name). **Stable across zones** — verified against captures
+  from two different maps; both use the bare `"AlmanacGardening"`
+  token with no zone suffix.
+- **Negative interactor id:** `-163` and `-219` observed across two
+  different almanacs in different zones. Per the [General
+  patterns](#general-patterns) note, negative ids are stable within a
+  session for fixed-world objects but reused by other interactors
+  elsewhere. Don't key off the bare id; the `"AlmanacGardening"` name
+  string is the anchor — id only brackets the matching
+  `ProcessEndInteraction`.
 - **Delay loop:** `Read` action, "Reading Almanac…", 1 second. The
   `ProcessBook` line lands at the *end* of the delay, so the bracket
   is ~1 s long even on a no-op open.
@@ -601,9 +603,9 @@ A consumer that wants seasonal-bonus data has to either:
 
 ### Decoded samples
 
-Two captures, ~3 hours apart (2026-05-23):
+Three captures across two zones (2026-05-23):
 
-**Capture 1 — `[23:08:30]`:**
+**Capture 1 — `[23:08:30]`, Almanac id `-163`:**
 
 | State | Crop | Area | Time remaining |
 |---|---|---|---|
@@ -611,7 +613,7 @@ Two captures, ~3 hours apart (2026-05-23):
 | Upcoming | Green Pepper | Serbule | Starts in 4 hours 51 minutes |
 | Upcoming | Desert Rose | Eltibule | Starts in 1 day 4 hours |
 
-**Capture 2 — `[02:08:09]`:**
+**Capture 2 — `[02:08:09]`, same almanac id `-163`:**
 
 | State | Crop | Area | Time remaining |
 |---|---|---|---|
@@ -619,15 +621,35 @@ Two captures, ~3 hours apart (2026-05-23):
 | Upcoming | Potato | Gazluk | Starts in 1 hour 51 minutes |
 | Upcoming | Violet | Eltibule | Starts in 1 day 1 hour |
 
-Two observations across the pair:
+**Capture 3 — `[02:16:33]`, different almanac (id `-219`) in a
+different zone, ~8 minutes after Capture 2:**
+
+| State | Crop | Area | Time remaining |
+|---|---|---|---|
+| Active | Escarole | Serbule | Ends in 1 hour 43 minutes |
+| Upcoming | Potato | Gazluk | Starts in 1 hour 43 minutes |
+| Upcoming | Violet | Eltibule | Starts in 1 day 1 hour |
+
+Observations across the set:
 
 - **Calendar depth ≫ 3.** Capture 2's crop set (Escarole / Potato /
   Violet) is entirely disjoint from Capture 1's (Squash / Green Pepper
   / Desert Rose). The 3-event visible window is a rolling slice, not
   the full rotation.
-- **Back-to-back rotation confirmed across crops.** Capture 2's
-  Escarole-ends and Potato-starts deltas match to the minute (both
-  1h 51m), same shape as Capture 1. No idle gaps between events.
+- **Back-to-back rotation confirmed across crops.** All three captures
+  show the active-event-ends and next-event-starts deltas matching to
+  the minute. No idle gaps between events.
+- **Calendar is per-server, not per-almanac.** Captures 2 and 3 came
+  from two different almanacs in two different zones, ~8 minutes apart,
+  and returned the same crop set with the deltas decremented by exactly
+  the elapsed wall-clock minutes. A consumer only needs to track one
+  calendar state — every almanac in the world returns the same data.
+- **Deltas are emission-time relative, minute-resolution.** Between
+  Capture 2 and Capture 3 the active-event remaining ticked from
+  `1 hour 51 minutes` to `1 hour 43 minutes` — matching the 8m 24s of
+  elapsed wall-clock. The "Violet starts in 1 day 1 hour" line stayed
+  identical across the two — confirming the longer-duration rounding
+  doesn't tick visibly at this granularity.
 
 ### Duration grammar
 
@@ -666,13 +688,15 @@ Confirmed from Capture 2's `Ends in 1 hour 51 minutes` and
 
 ### Verification owed
 
-- **Per-almanac entity-name stability.** Capture from an almanac in a
-  different zone — same `"AlmanacGardening"` token, or zone-suffixed?
 - **Multiplier shape** — does a bonus other than `+1 <crop>` exist?
   Needs sampling across more event types.
 - **Empty-calendar body** — does the line emit when no events are
   active?
 - **Single-unit duration forms** — see "What's not signalled."
+- **Long-duration rounding rule** — the "1 day 1 hour" value was
+  unchanged across captures 8 minutes apart. Does it tick on the hour
+  boundary, on the minute, or only when the displayed value crosses a
+  rounding threshold (e.g. 25h-30m)?
 
 Once filled in, this section should pair with a Mithril issue for a
 `GardenSeasonStateService` (sibling of the celestial moon-phase
