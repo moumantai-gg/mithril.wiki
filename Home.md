@@ -24,6 +24,7 @@ Where things live across our four-tier system:
 - [Treasure System](Treasure-System) — TSys data flow across `items.json` / `recipes.json` / `tsysprofiles.json` / `tsysclientinfo.json`, eligibility predicate.
 - [Player.log Signals](Player-Log-Signals) — what `Player.log` emits per game system (Words of Power, static chests, …) and the parsing pitfalls.
 - [Legolas Renderer Experiments](Legolas-Renderer-Experiments) — what we tried before the D2D pin renderer shipped (#142), what failed, what was ruled out, and the instrumentation bugs worth knowing about for future overlay perf work.
+- [Legolas Calibration Findings](Legolas-Calibration-Findings) — the world→map-texture projection: settled facts (k≈1, isotropic similarity, handedness self-correction), which richer models are eliminated and why, and the interior-residual experiment that decides whether a non-global model is even needed.
 - [Deep Linking](Deep-Linking) — the `mithril://` URI scheme: reference-browser routes, share routes, the preferred vs legacy forms, payload grammars.
 
 ## User Guides
