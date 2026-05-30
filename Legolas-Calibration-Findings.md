@@ -90,18 +90,19 @@ px = −0.841·X + 2368     scale 0.841 px/unit
 py =  0.841·Z − 222       x-scale = z-scale to 0.01%; no rotation; west = left, south = down
 ```
 
-**Residuals** — fixed icons, northern = in-sample, southern = held out and extrapolated up to ~1100
+**Residuals** — fixed icons, northern = in-sample, southern = held out and extrapolated up to ~1400
 units past the fit region:
 
 | Region | Icons | Residual |
 |---|---|---|
 | North (fit) | BFE1, PlateauCity, PlateauAlt, SieAntry, Courtyard | **< 0.3 px** |
-| South (held-out) | MedPillar 4019 (SE), MedPillar 4020, Boarded Up, Employees Only | **≈ 0.3–1.2 px** |
+| South (held-out) | Travel→Serbule (S edge, Z 2924), MedPillar 4019 (SE), MedPillar 4020, Boarded Up, Employees Only | **≈ 0.3–1.2 px** |
 | NPCs | Percy (anchor, ~0), Suspicious Cow | ~11 px (NPCs drift; icon ≠ `Pos`) |
 
-**Nine fixed icons** spanning all four quadrants and the full N–S extent (Z 632–2614) land on a single
-global similarity to **≤ 1.2 px**. A model fit only on the north predicts deep-south icons to ~1 px.
-There is **no non-affine warp**.
+**Ten fixed icons** spanning all four quadrants and the **full** N–S extent — to the literal south
+edge (Z 632–2924) — land on a single global similarity to **≤ 1.2 px**. A model fit only on the north
+predicts the deepest-south icon (Travel→Serbule, extrapolated ~1400 units) to ~1 px, even though the
+game **clips** that edge icon. There is **no non-affine warp**.
 
 ## Every richer model is eliminated
 
