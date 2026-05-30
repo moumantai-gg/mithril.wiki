@@ -97,7 +97,7 @@ units past the fit region:
 |---|---|---|
 | North (fit) | BFE1, PlateauCity, PlateauAlt, SieAntry, Courtyard | **< 0.3 px** |
 | South (held-out) | Travel→Serbule (S edge, Z 2924), MedPillar 4019 (SE), MedPillar 4020, Boarded Up, Employees Only | **≈ 0.3–1.2 px** |
-| NPCs | Percy (anchor, ~0), Suspicious Cow | ~11 px (NPCs drift; icon ≠ `Pos`) |
+| NPCs | Percy (anchor, ~0), Suspicious Cow | ~11 px (roaming NPC: authored map marker ≠ data `Pos`) |
 
 **Ten fixed icons** spanning all four quadrants and the **full** N–S extent — to the literal south
 edge (Z 632–2924) — land on a single global similarity to **≤ 1.2 px**. A model fit only on the north
@@ -138,9 +138,13 @@ icon-calibrated similarity.
 - The harness's job is **good-spread `(world, game-drawn-icon)` refs at a known zoom**, plus a
   **misID guard**: flag any ref whose residual is a gross outlier. Outlier residual = a mislabelled
   icon, not warp — that is the canonical failure mode of icon-based calibration (it bit twice here).
-- **NPC reliability is positional, not categorical.** *Stationary* NPCs (casino staff) calibrate
-  sub-pixel; only *wandering* NPCs (Eltibule's Suspicious Cow) drift from their data `Pos` (~10 px).
-  Prefer fixed icons (telepads, portals, meditation pillars) or confirmed-stationary NPCs as refs.
+- **Landmark `Loc` is the authoritative map position; NPC `Pos` is not always.** The map draws each
+  NPC at a *fixed authored marker* that does **not** track the NPC's world movement. So the marker
+  equals `npcs.json Pos` only when the NPC actually stands at its `Pos`: stationary NPCs (the four
+  Casino vendors) hit sub-pixel, but a roaming NPC whose `Pos` is a spawn/sample coordinate can miss
+  its marker — Eltibule's Suspicious Cow by ~10 px. This is a `Pos`-vs-marker data mismatch, **not** an
+  icon that drifts. Calibrate on **landmarks** (telepads, portals, pillars — `Loc` *is* the marker);
+  use NPCs only when known to stand at their `Pos`.
 
 ## See also
 
