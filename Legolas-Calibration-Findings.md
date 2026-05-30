@@ -110,10 +110,10 @@ To check (A) isn't Eltibule-specific, the same method was run on a structurally 
 indoor map (world coords ~±100 units). The 3 fixed icons (foyer telepad, meditation pillar, Employee
 Exit portal) determine — *without being forced to* — a clean isotropic similarity (X/Z scales equal to
 0.05%, zero rotation, scale **1.98 px/unit**, vs Eltibule's 0.84). Handedness is **inverted** from
-Eltibule (+Z north, +X east), which the solver's per-area fit + `MirrorNorth` absorbs. Three held-out
-NPCs (Riston, Dorimir, Lady Alethina — stationary casino staff) then land on that fixed-icon-only fit
-to **< 0.5 px**. (A) holds across a 2.4× scale difference, inverted handedness, and a different
-(indoor) renderer case.
+Eltibule (+Z north, +X east), which the solver's per-area fit + `MirrorNorth` absorbs. Four held-out
+NPCs (Riston, Dorimir, Lady Alethina, Mandibles — stationary casino staff, bracketing both X extremes)
+then land on that fixed-icon-only fit to **< 0.5 px**. (A) holds across a 2.4× scale difference,
+inverted handedness, and a different (indoor) renderer case.
 
 ## Every richer model is eliminated
 
