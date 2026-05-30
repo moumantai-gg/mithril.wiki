@@ -143,8 +143,12 @@ icon-calibrated similarity.
   equals `npcs.json Pos` only when the NPC actually stands at its `Pos`: stationary NPCs (the four
   Casino vendors) hit sub-pixel, but a roaming NPC whose `Pos` is a spawn/sample coordinate can miss
   its marker — Eltibule's Suspicious Cow by ~10 px. This is a `Pos`-vs-marker data mismatch, **not** an
-  icon that drifts. Calibrate on **landmarks** (telepads, portals, pillars — `Loc` *is* the marker);
-  use NPCs only when known to stand at their `Pos`.
+  icon that drifts. **No data flags which NPCs move** (checked v470: the `npcs` record for the Cow is
+  identical in shape to a stationary vendor — both `Pos` + `Preferences` + `Services`, no AI/movement
+  field; the `ai` source is unlinked monster combat templates). So you can't pre-classify NPC refs —
+  instead **anchor on landmarks** (telepads, portals, pillars — `Loc` *is* the marker) and let the
+  **misID outlier guard** prune any NPC whose `Pos` ≠ its drawn marker (the Cow auto-drops against the
+  sub-pixel landmark fits). No "moves" flag needed; the geometry filters them.
 
 ## See also
 
