@@ -104,6 +104,17 @@ edge (Z 632–2924) — land on a single global similarity to **≤ 1.2 px**. A 
 predicts the deepest-south icon (Travel→Serbule, extrapolated ~1400 units) to ~1 px, even though the
 game **clips** that edge icon. There is **no non-affine warp**.
 
+### Second area: Red Wing Casino (small, indoor) — confirms generalization
+
+To check (A) isn't Eltibule-specific, the same method was run on a structurally opposite area — a tiny
+indoor map (world coords ~±100 units). The 3 fixed icons (foyer telepad, meditation pillar, Employee
+Exit portal) determine — *without being forced to* — a clean isotropic similarity (X/Z scales equal to
+0.05%, zero rotation, scale **1.98 px/unit**, vs Eltibule's 0.84). Handedness is **inverted** from
+Eltibule (+Z north, +X east), which the solver's per-area fit + `MirrorNorth` absorbs. Three held-out
+NPCs (Riston, Dorimir, Lady Alethina — stationary casino staff) then land on that fixed-icon-only fit
+to **< 0.5 px**. (A) holds across a 2.4× scale difference, inverted handedness, and a different
+(indoor) renderer case.
+
 ## Every richer model is eliminated
 
 By the experiment above; the first three also by the isotropy argument:
@@ -127,8 +138,9 @@ icon-calibrated similarity.
 - The harness's job is **good-spread `(world, game-drawn-icon)` refs at a known zoom**, plus a
   **misID guard**: flag any ref whose residual is a gross outlier. Outlier residual = a mislabelled
   icon, not warp — that is the canonical failure mode of icon-based calibration (it bit twice here).
-- **Prefer fixed icons** (telepads, portals, meditation pillars) as refs. NPC icons drift from their
-  data `Pos` (~10 px here), so they make poor references.
+- **NPC reliability is positional, not categorical.** *Stationary* NPCs (casino staff) calibrate
+  sub-pixel; only *wandering* NPCs (Eltibule's Suspicious Cow) drift from their data `Pos` (~10 px).
+  Prefer fixed icons (telepads, portals, meditation pillars) or confirmed-stationary NPCs as refs.
 
 ## See also
 
