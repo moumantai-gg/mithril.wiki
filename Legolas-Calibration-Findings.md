@@ -97,7 +97,7 @@ units past the fit region:
 |---|---|---|
 | North (fit) | BFE1, PlateauCity, PlateauAlt, SieAntry, Courtyard | **< 0.3 px** |
 | South (held-out) | Travel→Serbule (S edge, Z 2924), MedPillar 4019 (SE), MedPillar 4020, Boarded Up, Employees Only | **≈ 0.3–1.2 px** |
-| NPCs | Percy (anchor, ~0), Suspicious Cow | ~11 px (roaming NPC: authored map marker ≠ data `Pos`) |
+| NPCs | Percy (anchor, ~0), Suspicious Cow | **~0.4 px** (earlier 11 px was a one-axis transcription typo) |
 
 **Ten fixed icons** spanning all four quadrants and the **full** N–S extent — to the literal south
 edge (Z 632–2924) — land on a single global similarity to **≤ 1.2 px**. A model fit only on the north
@@ -138,17 +138,20 @@ icon-calibrated similarity.
 - The harness's job is **good-spread `(world, game-drawn-icon)` refs at a known zoom**, plus a
   **misID guard**: flag any ref whose residual is a gross outlier. Outlier residual = a mislabelled
   icon, not warp — that is the canonical failure mode of icon-based calibration (it bit twice here).
-- **Landmark `Loc` is the authoritative map position; NPC `Pos` is not always.** The map draws each
-  NPC at a *fixed authored marker* that does **not** track the NPC's world movement. So the marker
-  equals `npcs.json Pos` only when the NPC actually stands at its `Pos`: stationary NPCs (the four
-  Casino vendors) hit sub-pixel, but a roaming NPC whose `Pos` is a spawn/sample coordinate can miss
-  its marker — Eltibule's Suspicious Cow by ~10 px. This is a `Pos`-vs-marker data mismatch, **not** an
-  icon that drifts. **No data flags which NPCs move** (checked v470: the `npcs` record for the Cow is
-  identical in shape to a stationary vendor — both `Pos` + `Preferences` + `Services`, no AI/movement
-  field; the `ai` source is unlinked monster combat templates). So you can't pre-classify NPC refs —
-  instead **anchor on landmarks** (telepads, portals, pillars — `Loc` *is* the marker) and let the
-  **misID outlier guard** prune any NPC whose `Pos` ≠ its drawn marker (the Cow auto-drops against the
-  sub-pixel landmark fits). No "moves" flag needed; the geometry filters them.
+- **All references fit to ~1 px — landmarks and NPCs alike.** Every fixed landmark (telepads, portals,
+  pillars) *and* every NPC tested (Percy, Suspicious Cow, four Casino vendors) lands on the global
+  similarity to ~1 px. An apparent 11 px outlier on the Suspicious Cow turned out to be a
+  **transcription typo** in the recorded pixel (y 761 vs 751); corrected, it is 0.4 px — there is no
+  NPC positional anomaly, and the map's NPC markers match `npcs.json Pos` fine in every case here.
+  Landmark `Loc` remains the cleanest reference (it *is* the marker by definition), but NPC `Pos` was
+  reliable throughout.
+- **Diagnostic — a one-axis outlier is a data error, not physics.** The Cow's bogus residual was ~10 px
+  in *y* and ~0 in *x*. A real positional offset (a warp, a wrong marker) misses in *both* axes; an
+  error in exactly one coordinate is the signature of a **typo or a single-axis detection slip**.
+  Suspect the data before theorising a mechanism — and keep the misID/outlier guard, which catches
+  exactly this. (Aside, checked v470: nothing in the `npcs` data flags NPC movement — the Cow's record
+  is shape-identical to a stationary vendor, the `ai` source is unlinked monster combat templates — but
+  it proved moot.)
 
 ## See also
 
