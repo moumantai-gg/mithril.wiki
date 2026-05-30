@@ -4,8 +4,11 @@ Canonical, "don't-relitigate" findings for projecting a Project Gorgon world coo
 (ground-plane X/Z, engine units) to a pixel on the in-game area map, and back. Cited from
 [`AreaCalibration.cs`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.MapCalibration/AreaCalibration.cs)
 and [`LandmarkCalibrationSolver.cs`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.MapCalibration/LandmarkCalibrationSolver.cs).
-Read this before proposing a richer projection model — several "obvious" upgrades are already
-eliminated below, with reasons.
+
+**Bottom line (resolved 2026-05-30):** the game places map icons with a **clean global 2D similarity**
+(uniform scale, rotation, X-mirror), reproducible to **sub-pixel**. The shipped
+`LandmarkCalibrationSolver` is the correct and final model. The old ±10% ceiling was **operational
+error, not a model deficiency** — see below. No richer model is needed.
 
 ## What we are actually reproducing
 
@@ -28,9 +31,8 @@ calibrates on the screenshot-with-icons surface for exactly this reason.
 - **World coords are *not* texture pixels.** They relate to the texture only through the calibration's
   pixels-per-unit scale. A world value larger than the texture dimension is just a frame mismatch
   (metres vs px), not an origin-at-corner artifact.
-- **The global transform is a true *similarity* (uniform scale), not anisotropic.** See the Eltibule
-  capture below: the X and Z pixels-per-unit scales agree to **0.02%**. A non-uniform/affine scale
-  would differ by percent. The global linear map is already correct — right scale, right isotropy.
+- **The transform is a true *isotropic similarity*.** X and Z pixels-per-unit scales agree to **0.01%**
+  (experiment below) — uniform scale, no anisotropy, no shear.
 - **Handedness is self-correcting from geometry.** A similarity cannot absorb a reflection, so the
   world-axis → compass handedness is carried explicitly in `AreaCalibration.MirrorNorth`. The solver
   fits under both reflections and keeps the lower-RMS one — never hand-derive it.
@@ -54,103 +56,78 @@ calibrates on the screenshot-with-icons surface for exactly this reason.
 | Orientation | world (0,0) → **top-right** of map content; **+X runs West**, **+Z runs South** |
 
 Consistent with the bundled Serbule baseline (`scale: 0.822`) — PG's near-unity (k≈1) projection
-renders at **~0.77–0.82 px/metre** (sub-1, area-dependent). The smaller `eltibule.png` (928×934) is
+renders at **~0.77–0.84 px/metre** (sub-1, frame-dependent). The smaller `eltibule.png` (928×934) is
 a downscale of the 2048×2033 bundle texture.
 
-## The ±10% ceiling is a property of the *global* model — and is NOT in the linear part
+## The ±10% ceiling — diagnosed: operational, not a model deficiency
 
-The familiar ~±10% accuracy ceiling is the residual of the **global similarity** model. The isotropy
-finding above pins down *where the error is not*: the global scale is correct in both axes and the
-handedness is self-correcting, so **the deficiency is not in the global linear map at all.** It is a
-*local* phenomenon — interior landmarks that miss their drawn-icon position even when the bounding
-corners line up perfectly.
+The familiar ~±10% ceiling is **not** a flaw in the projection model. It was the residual of how the
+similarity was historically *measured and applied* in the live Survey pipeline — player-**relative**
+pins, projected at an **unknown in-game zoom**, hand-corrected. The 2026-05-30 Eltibule experiment
+(below) calibrated against landmark-**absolute** game-drawn icons in a known frame and recovered the
+game's transform to **sub-pixel**. The lever was never "a richer model" — it was "calibrate against
+game-drawn icons, well spread, at a known zoom." This reconciles with the original PR #449 note
+("two corrected pins disagreed ~15% … + manual correction precision").
 
-This eliminates an entire class of "richer model" candidates, because they only re-parameterize the
-global linear map that the data shows is already right:
+## Resolved (2026-05-30): world (A) — global similarity, confirmed to sub-pixel
 
-| Candidate | Verdict | Why |
-|---|---|---|
-| **Full affine (6-param)** | **Eliminated** | Adds shear + scale-ratio. Eltibule scale is isotropic to 0.02%, so those DOF are ~0 — affine reduces to the similarity we already ship. |
-| **Projective homography (8-param)** | **Eliminated** | Models planar perspective, which a top-down painted map is not; the extra DOF fit the wrong inductive bias and the inverse can blow up near the vanishing line. |
-| **Global polynomial (deg 2–3)** | **Eliminated** | Still a *global* warp (doesn't hit refs exactly), no closed-form inverse, and explodes outside the convex hull. |
+The open question was whether the game places icons with **(A)** one global similarity, or **(B)** a
+non-affine interpolation between designer-placed map pins. The experiment settles it as **(A)**.
 
-What remains are **locally-bending interpolants** — and only if the error is genuinely *local
-structure* rather than measurement noise:
+**Method.** On a 1× in-game Eltibule map screenshot, icon bounding boxes were read for ~12 spread
+landmarks; world coords came from `landmarks.json`/`npcs.json`. A transform was fit on the **northern**
+fixed icons only, then **southern** icons were held out to test extrapolation. Correspondence (which
+detected icon is which landmark) was recovered by projection — a bootstrap transform + nearest
+neighbour — which also **caught two mislabelled refs** by their outlier residuals: a telepad label
+swap (PlateauCity ↔ Courtyard) and one misidentified icon. The work runs in **screenshot-pixel space**;
+the screenshot↔texture relationship is itself an affine, and the affine-vs-non-affine verdict is
+invariant to it, so the map-rect is not needed for this experiment.
 
-| Candidate | Status | Notes |
-|---|---|---|
-| **Global similarity** | **Shipped** | The current model. The floor. |
-| **Piecewise-affine over Delaunay + barycentric** | **Lead contender, if needed** | Interpolates refs exactly inside the hull; closed-form per-triangle inverse; serializes as just the refs (recompute triangulation deterministically); bounded extrapolation via global-similarity fallback outside the hull; clean sparse-ref degradation ladder. Only cost: C0 kinks at triangle edges (cosmetically negligible on a map overlay) + deterministic-Delaunay care for degenerate point sets. |
-| **Thin-plate spline (TPS)** | **Smoother alternative, if kinks bite** | C∞, native noise regularization (λ). Costs the closed-form inverse (needs a dual pixel→world fit or Newton) and O(N)-per-projection eval. Hold in reserve. |
-
-## The open question: world (A) vs world (B)
-
-"The game performs a transform and draws a consistent map" is true but does **not** establish that the
-transform is *global*. Two possibilities, both consistent with what we see:
-
-- **(A) The game uses one global similarity.** Then painted features and drawn icons don't perfectly
-  agree *in-game either* — players see the same drift, the game doesn't care. If true, **the ±10% is
-  unbeatable** (it's art-vs-icon drift, not our model's fault); ship the similarity and stop.
-- **(B) The game interpolates** between its own designer-placed map pins, so icons *do* sit on painted
-  features. If true, the game's transform is genuinely non-affine and **piecewise-affine is the
-  correct model** — justified as "replicate the game's interpolation," not "fit the art."
-
-### The discriminating experiment (do this before building anything richer)
-
-The Eltibule corner pins **cannot** decide (A) vs (B) — they are the bounding extremes, and a
-similarity fit to corner points always looks clean at those points. The ±10% lives in the *interior*.
-So:
-
-1. Corner-fit the global similarity (already have it).
-2. Drop ~4–6 refs on **interior, mid-radius game-drawn icons** — roughly halfway between the zone
-   centre and an edge. (Centre and corners are the fixed points of most smooth warps, so they are the
-   *worst* places to measure displacement.)
-3. Measure how far those interior icons miss the similarity projection:
-   - **Within a few px** → world (A). Done. The ±10% was zoom/click/measurement noise; ship similarity.
-   - **Structured, region-correlated miss** (e.g. a whole quadrant pulls inward) → world (B). Build
-     piecewise-affine, with the similarity as the outside-hull fallback.
-
-This single measurement — interior-icon residual against a corner-fit similarity — is the harness's
-most valuable early output. **The harness should collect interior mid-radius refs first**, not a large
-ref set for a model we haven't yet shown we need.
-
-## Guardrails for any richer model (if world (B) is confirmed)
-
-A replacement model must preserve all current properties:
-
-1. **Invertible** — `WindowToWorld` powers click-the-map-to-drop-a-pin; need a usable inverse (exact or
-   documented approximation).
-2. **Cheap per-frame** — every landmark + the player projects each frame.
-3. **Serializable** into `map-calibration-baseline.json` (schema-versioned; prefer storing the refs and
-   recomputing, keeping JSON compact + human-diffable).
-4. **Graceful degradation** — fall back to the similarity with 2–3 refs; richer model engages only with
-   enough well-distributed refs.
-5. **Sane extrapolation** — outside the convex hull, fall back to the global similarity (no explosion).
-6. **Deterministic** — reproducible under Arda log-replay; no nondeterministic fitting (Delaunay needs a
-   fixed tiebreak for degenerate inputs).
-
-### Fallback ladder, keyed on ref count
+**Fit** (this screenshot's frame): pure isotropic scale, zero rotation, X-mirror.
 
 ```
-0–1 ref   → no calibration (or bundled default)
-2 refs    → global similarity (current solver; keeps handedness self-correction)
-3–~7 refs → global similarity, least-squares  (affine adds nothing — scale is isotropic)
-~8+ refs  → piecewise-affine + Delaunay, global-similarity fallback outside the hull
-            (only if the interior-residual experiment confirmed world (B))
+px = −0.841·X + 2368     scale 0.841 px/unit
+py =  0.841·Z − 222       x-scale = z-scale to 0.01%; no rotation; west = left, south = down
 ```
 
-### Schema implications (deferred until (B) is confirmed)
+**Residuals** — fixed icons, northern = in-sample, southern = held out and extrapolated up to ~1100
+units past the fit region:
 
-- Bump `AreaCalibration.SchemaVersion` and add a `ModelKind { Similarity | PiecewiseAffine }`
-  discriminator; keep the existing similarity fields as both the v1 model and the piecewise fallback
-  (old JSON deserializes unchanged → backward compatible).
-- For piecewise: store the ref list `(worldX, worldZ, texX, texY)`; the refs *are* the model.
-- **Residual metric changes meaning.** `ResidualPixels` (RMS-over-refs) is ~0 for any exact
-  interpolant. The honest quality signal becomes **leave-one-out cross-validation** (hold out each ref,
-  fit on the rest, measure its projection error).
-- Lift **zoom to an outer wrapper**: `px = origin + zoomFactor·(model(world) − origin)`, applied after
-  the model, so zoom handling is independent of `ModelKind` (the current code folds zoom into `Scale`,
-  which only works because the model is a single scalar).
+| Region | Icons | Residual |
+|---|---|---|
+| North (fit) | BFE1, PlateauCity, PlateauAlt, SieAntry, Courtyard | **< 0.3 px** |
+| South (held-out) | MedPillar 4019 (SE), MedPillar 4020, Boarded Up, Employees Only | **≈ 0.3–1.2 px** |
+| NPCs | Percy (anchor, ~0), Suspicious Cow | ~11 px (NPCs drift; icon ≠ `Pos`) |
+
+**Nine fixed icons** spanning all four quadrants and the full N–S extent (Z 632–2614) land on a single
+global similarity to **≤ 1.2 px**. A model fit only on the north predicts deep-south icons to ~1 px.
+There is **no non-affine warp**.
+
+## Every richer model is eliminated
+
+By the experiment above; the first three also by the isotropy argument:
+
+| Candidate | Verdict |
+|---|---|
+| **Full affine (6-param)** | Eliminated — scale is isotropic to 0.01%; shear / scale-ratio DOF are ~0. |
+| **Projective homography (8-param)** | Eliminated — models a planar perspective a painted map doesn't have; unstable inverse. |
+| **Global polynomial (deg 2–3)** | Eliminated — global warp, no closed-form inverse, explodes past the hull. |
+| **Piecewise-affine / TPS / RBF** | Eliminated — these only help if a *local* warp exists; the experiment shows none (sub-pixel global fit). Not built. |
+
+The (B) design (schema-v2 `ModelKind`, piecewise-affine over Delaunay with a similarity hull-fallback,
+leave-one-out residual metric, zoom-as-outer-wrapper) was fully worked out *before* the experiment and
+is preserved in this page's **git history** — **not pursued**, since (A) holds. Resurrect only if some
+*other* area shows structured interior residual (genuine, not noise or a misID) against a well-spread,
+icon-calibrated similarity.
+
+## What this means for the harness / solver
+
+- The **solver is done** — ship the global 2D similarity. No schema bump, no richer model.
+- The harness's job is **good-spread `(world, game-drawn-icon)` refs at a known zoom**, plus a
+  **misID guard**: flag any ref whose residual is a gross outlier. Outlier residual = a mislabelled
+  icon, not warp — that is the canonical failure mode of icon-based calibration (it bit twice here).
+- **Prefer fixed icons** (telepads, portals, meditation pillars) as refs. NPC icons drift from their
+  data `Pos` (~10 px here), so they make poor references.
 
 ## See also
 
