@@ -97,7 +97,7 @@ units past the fit region:
 |---|---|---|
 | North (fit) | BFE1, PlateauCity, PlateauAlt, SieAntry, Courtyard | **< 0.3 px** |
 | South (held-out) | Travel→Serbule (S edge, Z 2924), MedPillar 4019 (SE), MedPillar 4020, Boarded Up, Employees Only | **≈ 0.3–1.2 px** |
-| NPCs | Percy (anchor, ~0), Suspicious Cow | **~0.4 px** (earlier 11 px was a one-axis transcription typo) |
+| NPCs | Percy (anchor, ~0), Suspicious Cow, Gretchen | **≤ 0.4 px** (Cow's earlier 11 px was a typo; Gretchen predicted *blind* → 0.3 px) |
 
 **Ten fixed icons** spanning all four quadrants and the **full** N–S extent — to the literal south
 edge (Z 632–2924) — land on a single global similarity to **≤ 1.2 px**. A model fit only on the north
@@ -139,8 +139,10 @@ icon-calibrated similarity.
   **misID guard**: flag any ref whose residual is a gross outlier. Outlier residual = a mislabelled
   icon, not warp — that is the canonical failure mode of icon-based calibration (it bit twice here).
 - **All references fit to ~1 px — landmarks and NPCs alike.** Every fixed landmark (telepads, portals,
-  pillars) *and* every NPC tested (Percy, Suspicious Cow, four Casino vendors) lands on the global
-  similarity to ~1 px. An apparent 11 px outlier on the Suspicious Cow turned out to be a
+  pillars) *and* every NPC tested (Percy, Suspicious Cow, Gretchen, four Casino vendors) lands on the
+  global similarity to ~1 px. Gretchen Salas was projected **blind** — predicted (1399, 853) *before*
+  measurement, measured (1399.5, 852.5), 0.3 px — a near-neighbour of the Cow that independently rules
+  out any local warp in that region. An apparent 11 px outlier on the Suspicious Cow turned out to be a
   **transcription typo** in the recorded pixel (y 761 vs 751); corrected, it is 0.4 px — there is no
   NPC positional anomaly, and the map's NPC markers match `npcs.json Pos` fine in every case here.
   Landmark `Loc` remains the cleanest reference (it *is* the marker by definition), but NPC `Pos` was
