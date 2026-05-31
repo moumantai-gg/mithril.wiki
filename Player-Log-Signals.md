@@ -122,6 +122,18 @@ the filename from a UTC stamp.
   live consumption the running machine's TZ is correct; for replay of
   another machine's logs use the offset from the login banner
   (`Timezone Offset HH:MM:SS`), not `TimeZoneInfo.Local`.
+- **Parsing the `Time UTC=` banner: it is invariant-culture
+  `MM/dd/yyyy HH:mm:ss` — month-first, slash-separated, zero-padded —
+  *not* ISO `yyyy-MM-dd`.** The game writes it via .NET's invariant
+  `DateTime.ToString()`, so the separator is always `/` and the order is
+  always month-first regardless of the host locale. A parser that expects
+  dashes silently rejects the banner and falls back to file-mtime date
+  derivation, which can land a full day off and surface as a steady
+  ~24 h pipeline "drift"
+  ([mithril#942](https://github.com/moumantai-gg/mithril/issues/942)).
+  Parse the fixed-width 19-char datetime prefix; the trailing
+  `. Timezone Offset HH:MM:SS` belongs to the chat-local clock and is
+  irrelevant to the UTC anchor (`Time UTC=` is already UTC).
 - The two clocks already handle this internally; the contract is
   documented here for direct log readers (debug tooling, MCP queries,
   hand-investigation) that bypass the clock layer.
