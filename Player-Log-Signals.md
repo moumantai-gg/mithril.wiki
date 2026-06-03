@@ -2479,6 +2479,69 @@ rename. Don't assume `Map_Area<X>` and `Area<X>.FriendlyName` agree on
 spelling — the asset name tracks the `areas.json` *key*, which is
 stable, while the friendly name can be retitled.
 
+### Authoritative inventory: enumerate from `StreamingAssets`
+
+The full per-scene map inventory does **not** require per-zone log
+capture and is **not** bounded by NPC-presence. Each scene's PNG is
+shipped as a separate addressable bundle under the player's PG install:
+
+```
+<PG install>\WindowsPlayer_Data\StreamingAssets\aa\StandaloneWindows64\
+    maps_assets_assets_art_maps_<lowercased_asset>.png_<hash>.bundle
+```
+
+The asset name is **encoded in the bundle filename**, so listing the
+directory is enough — no bundle decoding required. A vanilla install
+ships **79** such bundles (verified 2026-06-03). Categories:
+
+- **12 directly-registered areas** (`map_area*` shape, one-to-one with
+  the corresponding `Area<X>` entry in `areas.json`):
+  `map_animalnexus`, `map_areacasino`, `map_areadesert1`,
+  `map_areaeltibule`, `map_areafaerealm1`, `map_areagazluk`,
+  `map_areakurmountains`, `map_areanewbieisland`, `map_arearahu`,
+  `map_areaserbule`, `map_areaserbule2`, `map_areastatehelm`,
+  `map_areasunvale`.
+- **~51 sub-zone scenes** (no `area` infix; not in `areas.json` as
+  their own entries) — the calibration-keying multiplier. Examples:
+  `map_hoganskeepbasement`, `map_goblindungeon`,
+  `map_goblindungeon_topfloor`, `map_carpaltunnels`,
+  `map_khyrulekscrypt`, `map_eltibulecrypt`, `map_serbulesewer`,
+  `map_rahusewer`, `map_kurcourtyard`, `map_kurtower`,
+  `map_winternexus`, `map_wolfcave`, `map_yeticave`,
+  `map_newprestonbule`, `map_snowblood`, `map_brainbugcave`,
+  `map_spidercave`, `map_crystalcavern`, `map_darkchapel`,
+  `map_labyrinth`, `map_myconiancave`, `map_newbieislanddungeon`,
+  `map_nonamecave`, `map_povus`, `map_povuscaves_aktaaricave`,
+  `map_povuscaves_elvenjudgement`, `map_povuscaves_errrukascave`,
+  `map_povuscaves_forthragariancaves`, `map_povuscaves_level1`
+  through `_level4`, `map_povuscaves_nightmarecaves`, `map_puckhalls`,
+  `map_pvparena`, `map_ranalonbase`, `map_snowbloodcave`,
+  `map_statehelmcaves_safehousea`, `map_sunvalecave1` through `_3`,
+  `map_thewintertide`, `map_towerview`, `map_vidaria`,
+  `map_wardencave`, `map_windyviewcave`, `map_boardedupbasement`,
+  `map_borghild`.
+- **16 War Cache maps** (`map_warcache_*`) — almost certainly **not
+  scene textures**. These correlate with the
+  `CreateIlmariWarCacheMap(MacGuffin_IlmariWarCacheMap_<Region><N>, …)`
+  quest invocations in
+  [`quests.json`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.Shared/Reference/BundledData/quests.json)
+  (5 region groups: `drug`, `flood`, `mummy`, `scorp`, `torn`), which
+  hand the player a static treasure-map *image item*, not an in-game
+  scene the player visits via M. A calibration consumer should
+  almost certainly skip the `map_warcache_*` cluster — these need
+  no projection. Verification owed: confirm none of these ever appear
+  in a `Downloading Map ... for area …[Map_WarCache…]` line at scene
+  load.
+
+**Case-preservation gotcha.** The bundle filename is fully lowercased,
+but the actual Unity Texture2D name (and the literal string in the
+runtime-key bracket in the log) preserves PascalCase
+(`Map_HogansKeepBasement`, not `Map_hoganskeepbasement`). For an
+inventory-only enumeration the lowercase form is enough; for keying
+against live emissions, match case-insensitively (or recover the
+PascalCase from a captured log line, or by decoding one bundle with
+`tools/MapAssetSpike`'s approach).
+
 ### What's not signalled
 
 - **No `[hh:mm:ss]` bracket.** Asset-loader lines bypass PG's gameplay
@@ -2496,30 +2559,22 @@ stable, while the friendly name can be retitled.
 
 ### Verification owed
 
-- **Inventory of aggregator areas.** Live confirmation
-  (2026-06-03 Player.log): `AreaCave1` resolves the Hogan's Keep
-  basement scene as `Downloading Map … for area Hogan's Basement
-  runtime key …[Map_HogansKeepBasement]`. Grouping
-  [`npcs.json`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.Shared/Reference/BundledData/npcs.json)
-  by `AreaName` and collecting distinct `AreaFriendlyName` values per
-  group surfaces six aggregator `AreaX` entries — any group with >1
-  distinct friendly name has at least that many sub-scenes:
-
-  | `AreaName`        | Sub-zone `AreaFriendlyName` values                                              |
-  |-------------------|---------------------------------------------------------------------------------|
-  | `AreaCave1`       | `Goblin Dungeon` \| `Hogan's Basement`                                           |
-  | `AreaCave2`       | `Kur Tower` \| `Winter Nexus` \| `Wolf Cave`                                     |
-  | `AreaGazlukCaves` | `New Prestonbule` \| `Snowblood Shadow/Gazluk Shadow Caves`                      |
-  | `AreaKurCaves`    | `Caves Beneath Kur Mountains` \| `Sacred Grotto`                                 |
-  | `AreaPovusCaves2` | `Aktaari Cave` \| `Elven Judgement` \| `Errruka's Cave` \| `Povus Caves`         |
-  | `AreaTomb1`       | `Carpal Tunnels` \| `Khyrulek's Crypt` \| `Serbule Crypt`                        |
-
-  Each row is a likely multi-`Map_<X>` aggregator. The per-row
-  `Map_<X>` asset names are still capture-required; a future per-scene
-  visit can confirm one-to-one against this table. **Note**: an
-  aggregator scene with no resident NPCs (rare, but possible) would
-  not appear here. Note also that for `AreaCave1`, the npcs.json names
-  (`Goblin Dungeon`, `Hogan's Basement`) differ from
+- **Sub-zone ↔ aggregator mapping.** The full asset inventory is
+  enumerable from StreamingAssets (see
+  [Authoritative inventory](#authoritative-inventory-enumerate-from-streamingassets)
+  above) but the **mapping from each `map_<subzone>` bundle to its
+  parent `AreaX`** is not in `areas.json`. Cross-referencing
+  [`npcs.json`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.Shared/Reference/BundledData/npcs.json)'s
+  `(AreaName, AreaFriendlyName)` pairs gives partial coverage —
+  surfaces six aggregators (`AreaCave1`, `AreaCave2`, `AreaGazlukCaves`,
+  `AreaKurCaves`, `AreaPovusCaves2`, `AreaTomb1`) with 16 named
+  sub-zones — but is bounded by NPC-presence, so NPC-less scenes
+  (Povus cave numbered levels, Forthragarian Caves, several
+  Sunvale/Brainbug caves) are invisible to this method. A complete
+  mapping requires either (a) per-scene log capture or (b) cracking
+  each bundle and reading whatever scene→area metadata Unity ships
+  alongside the Texture2D. Note also that for `AreaCave1`, the
+  npcs.json names (`Goblin Dungeon`, `Hogan's Basement`) differ from
   `AreaCave1.FriendlyName = "Dungeons Beneath Eltibule"` in
   `areas.json` — i.e. **the parent's `areas.json` FriendlyName may
   never appear in the log line at all** for aggregator areas; the
