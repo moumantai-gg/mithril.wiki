@@ -2416,12 +2416,23 @@ related by a simple prefix:
    This is the `FriendlyName` from
    [`areas.json`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.Shared/Reference/BundledData/areas.json)
    (e.g. `Anagoge Island`), **not** the registry key.
-2. **`runtime key <GUID>[Map_<AssetName>]`** — the per-scene Unity asset
-   identifier. For directly-registered areas, this is `Map_<areasJsonKey>`
-   (e.g. `Map_AreaNewbieIsland` — note: matches the *key*, not the
-   renamed friendly name). For aggregated sub-zones it is
-   `Map_<SubZoneName>` with no `Area` prefix, because the sub-zone has
-   no entry of its own in `areas.json`.
+2. **`runtime key <GUID>[<AssetName>]`** — the per-scene Unity asset
+   identifier. The bracketed string is the **literal Unity Texture2D
+   name** — including the `Map_` prefix — and is the same string PG
+   uses for the PNG filename in the `Completed load` Dependencies line
+   (`Assets/Art/Maps/<AssetName>.png`). Treat it as one opaque
+   identifier; do **not** strip the `Map_` prefix when keying or
+   storing. (The existing
+   [`MapAssetSpike`](https://github.com/moumantai-gg/mithril/tree/main/tools/MapAssetSpike)
+   tool already targets `Map_AreaSerbule` as a single string for the
+   same reason.)
+
+   Observed shape of `<AssetName>`: for directly-registered areas it
+   is `Map_<areasJsonKey>` (e.g. `Map_AreaNewbieIsland` — note: matches
+   the *key*, not the renamed friendly name `Anagoge Island`). For
+   aggregated sub-zones it is `Map_<SubZoneName>` with no `Area` infix,
+   because the sub-zone has no entry of its own in `areas.json`. Both
+   forms are stored verbatim as the asset name.
 
 ### The `AreaCave1` quirk
 
@@ -2439,8 +2450,9 @@ that the runtime-key bracket discloses; the friendly area name in the
 same line stays `Dungeons Beneath Eltibule` for the parent.
 
 The implication for any per-map state (calibration, overlay region,
-cached pin layouts): **key off the `Map_<AssetName>` from the runtime
-bracket, not off the friendly area name or any `areas.json` key**.
+cached pin layouts): **key off the literal asset-name string from the
+runtime-key bracket (e.g. `Map_HogansKeepBasement`, prefix included),
+not off the friendly area name or any `areas.json` key**.
 Whether other aggregator areas (`AreaCave2`, `AreaDesert1Caves`,
 `AreaFaeRealm1Caves`, …) exhibit the same multi-scene routing is
 [Verification owed](#verification-owed-7).
