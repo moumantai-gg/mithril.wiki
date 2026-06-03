@@ -30,6 +30,7 @@ Sections:
 - [Vendor interactions](#vendor-interactions)
 - [Motherlode maps (Mining survey)](#motherlode-maps-mining-survey)
 - [Mineral / Geology surveys (directional)](#mineral--geology-surveys-directional)
+- [Map asset loads (per-scene map textures)](#map-asset-loads-per-scene-map-textures)
 
 ## General patterns
 
@@ -2359,3 +2360,140 @@ domain is Geology-skill-bound — Surveying *places* them, Geology
   `5305` icon-id seen on motherlode `ProcessDoDelayLoop` lines, which
   suggests `ProcessMapFx`'s icon-id namespace is its own (probably the
   map-pin icon, not the use-item icon).
+
+---
+
+## Map asset loads (per-scene map textures)
+
+Whenever PG fetches the map texture for the area the player just entered
+(or opens the M map for the first time in a session), the asset loader
+emits a pair of unbracketed lines that name **both** the friendly
+gameplay-area and the underlying Unity scene/asset. The pair is the
+authoritative source for *which map texture is currently being shown*,
+and is load-bearing for any consumer that pins per-scene state to the
+displayed map (map calibration, the cold-start calibration engine in
+[Mithril.MapCalibration](https://github.com/moumantai-gg/mithril/tree/main/src/Mithril.MapCalibration),
+overlay region selection).
+
+> **Consumer interest — Mithril.MapCalibration.** The
+> [`IMapCalibrationService`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.MapCalibration/IMapCalibrationService.cs)
+> contract today keys on a single `areaKey` (e.g. `"AreaEltibule"`).
+> Multiple distinct Unity scenes can route through the same `AreaX`
+> registry entry (see [The `AreaCave1` quirk](#the-areacave1-quirk)
+> below), so one stored `AreaCalibration` per `AreaX` conflates them.
+> The asset name in the `[Map_<X>]` runtime-key bracket is the per-scene
+> identifier that calibration should be keyed on instead.
+
+### Event shape
+
+```
+[no timestamp] Downloading Map [<GUID>] GUID <GUID> for area <FriendlyAreaName> runtime key <GUID>[Map_<AssetName>]
+[no timestamp] Completed load of [<GUID>]: ChainOperation<IList`1> - Dependencies [Assets/Art/Maps/Map_<AssetName>.png, Assets/Art/Maps/Map_<AssetName>.png]. Succeeded.
+```
+
+The lines are emitted by PG's asset loader, **not** by the gameplay
+logger, so they carry **no `[hh:mm:ss]` bracket** — they sit between
+bracketed gameplay lines, not on the gameplay clock. The `Completed
+load` follow-up usually fires twice (the same dependency listed twice,
+back-to-back); the `UnloadTime: <ms>` filler that surrounds these lines
+is the same asset-loader noise documented elsewhere.
+
+Captured samples (live client, 2026):
+
+| Friendly area name             | Asset name                | areas.json key      |
+|--------------------------------|---------------------------|---------------------|
+| `Serbule`                      | `Map_AreaSerbule`         | `AreaSerbule`       |
+| `Kur Mountains`                | `Map_AreaKurMountains`    | `AreaKurMountains`  |
+| `Anagoge Island`               | `Map_AreaNewbieIsland`    | `AreaNewbieIsland`  |
+| *(unverified; per owner)* Hogan's Keep Basement | `Map_HogansKeepBasement` | *(aggregated under `AreaCave1`)* |
+
+### Two distinct identifiers on one line
+
+The line carries **two** disjoint identifiers and they are not always
+related by a simple prefix:
+
+1. **`for area <FriendlyAreaName>`** — the player-facing area name.
+   This is the `FriendlyName` from
+   [`areas.json`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.Shared/Reference/BundledData/areas.json)
+   (e.g. `Anagoge Island`), **not** the registry key.
+2. **`runtime key <GUID>[Map_<AssetName>]`** — the per-scene Unity asset
+   identifier. For directly-registered areas, this is `Map_<areasJsonKey>`
+   (e.g. `Map_AreaNewbieIsland` — note: matches the *key*, not the
+   renamed friendly name). For aggregated sub-zones it is
+   `Map_<SubZoneName>` with no `Area` prefix, because the sub-zone has
+   no entry of its own in `areas.json`.
+
+### The `AreaCave1` quirk
+
+Several `AreaX` entries are *gameplay aggregators* — `areas.json` only
+records the parent area, but PG ships multiple distinct map textures
+under it. `AreaCave1` is the canonical example: `areas.json` exposes
+exactly one entry (FriendlyName `"Dungeons Beneath Eltibule"`), but the
+asset loader routes through it for at least two visually-distinct
+scenes (the Eltibule dungeon proper *and* Hogan's Keep basement, the
+latter reachable via the `Cellar Entrance` portal at
+`x:1138.05 y:39.09 z:1349.44` in
+[`landmarks.json`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.Shared/Reference/BundledData/landmarks.json)).
+Each scene has its own `Map_<AssetName>` (e.g. `Map_HogansKeepBasement`)
+that the runtime-key bracket discloses; the friendly area name in the
+same line stays `Dungeons Beneath Eltibule` for the parent.
+
+The implication for any per-map state (calibration, overlay region,
+cached pin layouts): **key off the `Map_<AssetName>` from the runtime
+bracket, not off the friendly area name or any `areas.json` key**.
+Whether other aggregator areas (`AreaCave2`, `AreaDesert1Caves`,
+`AreaFaeRealm1Caves`, …) exhibit the same multi-scene routing is
+[Verification owed](#verification-owed-7).
+
+### Asset names lag friendly-area renames
+
+`Map_AreaNewbieIsland` ↔ friendly name `"Anagoge Island"` shows the
+asset name can preserve the original codename across a player-facing
+rename. Don't assume `Map_Area<X>` and `Area<X>.FriendlyName` agree on
+spelling — the asset name tracks the `areas.json` *key*, which is
+stable, while the friendly name can be retitled.
+
+### What's not signalled
+
+- **No `[hh:mm:ss]` bracket.** Asset-loader lines bypass PG's gameplay
+  log clock, so they cannot be merged into the timestamped-event
+  stream as-is. Pairing them with the timestamped gameplay context
+  requires using the surrounding bracketed lines as a sandwich (the
+  load fires between gameplay events, not on a clock tick).
+- **No verb name.** Unlike gameplay events, these aren't
+  `ProcessXxx(...)` invocations — they're free-form English from the
+  asset loader. A parser must shape-match `^Downloading Map \[` rather
+  than dispatching by verb.
+- **No load-cancelled signal.** The pair is "request" + "completed";
+  if a zone change fires another download before the first completes,
+  there is no observed line that retracts the first request.
+
+### Verification owed
+
+- **Inventory of aggregator areas.** Confirmed: `AreaCave1` aggregates
+  at least the Eltibule dungeon scene + `Map_HogansKeepBasement`.
+  Whether `AreaCave2`, `AreaDesert1Caves`, `AreaFaeRealm1Caves`, the
+  fae-realm pair, and similar aggregator entries also fan out to
+  multiple `Map_<X>` assets is unverified — needs a capture from each.
+- **GUID stability across patches.** The `[<GUID>]` in `Downloading
+  Map` is the Unity addressable hash. Whether it survives a game patch
+  is unverified; if it doesn't, any persisted "calibration was solved
+  against asset hash H" stamp needs to track the friendly key alongside
+  the hash to survive a patch.
+- **Re-emit on zone refresh / login replay.** Does the loader re-fire
+  `Downloading Map` when the player re-enters an already-loaded zone,
+  or only on cold first-load? The
+  [`Weather is per-map`](#weather-is-per-map) section flags the same
+  question for `ProcessSetWeather`; both depend on it.
+- **Minimap vs. full M map.** Whether the pair fires when only the
+  corner minimap is showing (i.e. asset already needed for the
+  always-on minimap render) vs. only on full M-map open. Affects whether
+  the signal can be used as a "user opened the map" intent marker or
+  only as a "this zone's map is now resident" marker.
+- **`Completed load` arrival-time invariant.** Sample fixtures show the
+  `Completed load` line a handful of `UnloadTime` lines after
+  `Downloading Map`. Whether that always arrives in the same session
+  tail (rather than e.g. being deferred until next zone) determines
+  whether a consumer can wait on it.
+- **Promotion to `log-patterns.json`.** Held back until at least one
+  consumer ships against the grammar.
