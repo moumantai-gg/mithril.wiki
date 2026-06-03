@@ -2400,22 +2400,32 @@ is the same asset-loader noise documented elsewhere.
 
 Captured samples (live client, 2026):
 
-| Friendly area name             | Asset name                | areas.json key      |
-|--------------------------------|---------------------------|---------------------|
-| `Serbule`                      | `Map_AreaSerbule`         | `AreaSerbule`       |
-| `Kur Mountains`                | `Map_AreaKurMountains`    | `AreaKurMountains`  |
-| `Anagoge Island`               | `Map_AreaNewbieIsland`    | `AreaNewbieIsland`  |
-| *(unverified; per owner)* Hogan's Keep Basement | `Map_HogansKeepBasement` | *(aggregated under `AreaCave1`)* |
+| Friendly area name in log | Asset name                | areas.json key      |
+|---------------------------|---------------------------|---------------------|
+| `Serbule`                 | `Map_AreaSerbule`         | `AreaSerbule`       |
+| `Eltibule`                | `Map_AreaEltibule`        | `AreaEltibule`      |
+| `Kur Mountains`           | `Map_AreaKurMountains`    | `AreaKurMountains`  |
+| `Anagoge Island`          | `Map_AreaNewbieIsland`    | `AreaNewbieIsland`  |
+| `Hogan's Basement`        | `Map_HogansKeepBasement`  | *(no entry — aggregated under `AreaCave1`)* |
 
 ### Two distinct identifiers on one line
 
 The line carries **two** disjoint identifiers and they are not always
 related by a simple prefix:
 
-1. **`for area <FriendlyAreaName>`** — the player-facing area name.
-   This is the `FriendlyName` from
+1. **`for area <FriendlyAreaName>`** — the player-facing **sub-zone**
+   name. For directly-registered areas this matches the `FriendlyName`
+   from
    [`areas.json`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.Shared/Reference/BundledData/areas.json)
-   (e.g. `Anagoge Island`), **not** the registry key.
+   (e.g. `Anagoge Island` for `AreaNewbieIsland`). For sub-zones
+   aggregated under a parent area, it carries the **sub-zone-level
+   friendly name** that PG ships in
+   [`npcs.json`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.Shared/Reference/BundledData/npcs.json)'s
+   per-NPC `AreaFriendlyName` field (paired with `AreaName: "AreaCave1"`),
+   not the parent's `FriendlyName`. Concrete: when the player is in
+   the Hogan's Keep basement scene, the line reads `for area Hogan's
+   Basement` — never `for area Dungeons Beneath Eltibule`, even though
+   `AreaCave1.FriendlyName` says the latter.
 2. **`runtime key <GUID>[<AssetName>]`** — the per-scene Unity asset
    identifier. The bracketed string is the **literal Unity Texture2D
    name** — including the `Map_` prefix — and is the same string PG
@@ -2445,9 +2455,13 @@ scenes (the Eltibule dungeon proper *and* Hogan's Keep basement, the
 latter reachable via the `Cellar Entrance` portal at
 `x:1138.05 y:39.09 z:1349.44` in
 [`landmarks.json`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.Shared/Reference/BundledData/landmarks.json)).
-Each scene has its own `Map_<AssetName>` (e.g. `Map_HogansKeepBasement`)
-that the runtime-key bracket discloses; the friendly area name in the
-same line stays `Dungeons Beneath Eltibule` for the parent.
+Each scene has its own `Map_<AssetName>` that the runtime-key bracket
+discloses, **and** carries its own sub-zone-level friendly name in the
+`for area <…>` half — `Hogan's Basement` for `Map_HogansKeepBasement`,
+sourced from `npcs.json`'s `AreaFriendlyName` field. Both halves of the
+line therefore disambiguate which sub-scene is active; either is a
+valid discriminator. The asset name is the more robust key (literal
+Unity name, less likely to drift with friendly-name renames).
 
 The implication for any per-map state (calibration, overlay region,
 cached pin layouts): **key off the literal asset-name string from the
@@ -2482,11 +2496,34 @@ stable, while the friendly name can be retitled.
 
 ### Verification owed
 
-- **Inventory of aggregator areas.** Confirmed: `AreaCave1` aggregates
-  at least the Eltibule dungeon scene + `Map_HogansKeepBasement`.
-  Whether `AreaCave2`, `AreaDesert1Caves`, `AreaFaeRealm1Caves`, the
-  fae-realm pair, and similar aggregator entries also fan out to
-  multiple `Map_<X>` assets is unverified — needs a capture from each.
+- **Inventory of aggregator areas.** Live confirmation
+  (2026-06-03 Player.log): `AreaCave1` resolves the Hogan's Keep
+  basement scene as `Downloading Map … for area Hogan's Basement
+  runtime key …[Map_HogansKeepBasement]`. Grouping
+  [`npcs.json`](https://github.com/moumantai-gg/mithril/blob/main/src/Mithril.Shared/Reference/BundledData/npcs.json)
+  by `AreaName` and collecting distinct `AreaFriendlyName` values per
+  group surfaces six aggregator `AreaX` entries — any group with >1
+  distinct friendly name has at least that many sub-scenes:
+
+  | `AreaName`        | Sub-zone `AreaFriendlyName` values                                              |
+  |-------------------|---------------------------------------------------------------------------------|
+  | `AreaCave1`       | `Goblin Dungeon` \| `Hogan's Basement`                                           |
+  | `AreaCave2`       | `Kur Tower` \| `Winter Nexus` \| `Wolf Cave`                                     |
+  | `AreaGazlukCaves` | `New Prestonbule` \| `Snowblood Shadow/Gazluk Shadow Caves`                      |
+  | `AreaKurCaves`    | `Caves Beneath Kur Mountains` \| `Sacred Grotto`                                 |
+  | `AreaPovusCaves2` | `Aktaari Cave` \| `Elven Judgement` \| `Errruka's Cave` \| `Povus Caves`         |
+  | `AreaTomb1`       | `Carpal Tunnels` \| `Khyrulek's Crypt` \| `Serbule Crypt`                        |
+
+  Each row is a likely multi-`Map_<X>` aggregator. The per-row
+  `Map_<X>` asset names are still capture-required; a future per-scene
+  visit can confirm one-to-one against this table. **Note**: an
+  aggregator scene with no resident NPCs (rare, but possible) would
+  not appear here. Note also that for `AreaCave1`, the npcs.json names
+  (`Goblin Dungeon`, `Hogan's Basement`) differ from
+  `AreaCave1.FriendlyName = "Dungeons Beneath Eltibule"` in
+  `areas.json` — i.e. **the parent's `areas.json` FriendlyName may
+  never appear in the log line at all** for aggregator areas; the
+  npcs.json `AreaFriendlyName` is the operative name source.
 - **GUID stability across patches.** The `[<GUID>]` in `Downloading
   Map` is the Unity addressable hash. Whether it survives a game patch
   is unverified; if it doesn't, any persisted "calibration was solved
