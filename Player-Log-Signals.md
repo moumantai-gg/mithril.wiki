@@ -2624,14 +2624,26 @@ fallback. This section confirms that assumption.
 
 ### Search corpus
 
-Three captured `Player.log` files, all 2026-04 → 2026-06, machine
-`Arthur (UTC+1)`:
+The canonical
+[mithril-logs](https://github.com/moumantai-gg/mithril-logs) archive
+plus the live `%LocalAppData%Low` triple, all 2026-04 → 2026-06,
+machine `Arthur (UTC+1)`:
 
 | File | Size | Sessions covered |
 |---|---|---|
-| `Player.log` (live) | 866 KB | partial current session |
-| `Player-prev.log` | 1.18 MB | previous session (rotated on launch) |
-| `olderPlayer.log` | 13.91 MB | multi-session archive — multiple zones, login/logout/relog, in-world quit |
+| `mithril-logs/sessions/2026-04/Player-2026-04-25-1440.log` | 3.71 MB | Single session |
+| `mithril-logs/sessions/2026-05/Player-2026-05-20-0002.log` | 13.93 MB | Multi-session (login/logout/relog) |
+| `mithril-logs/sessions/2026-05/Player-2026-05-20-0040.log` | 18.58 MB | Single long session |
+| `mithril-logs/sessions/2026-05/Player-2026-05-20-0400.log` | 22.59 MB | Multi-zone exploration (14 `ProcessMapFx` encounters) |
+| `mithril-logs/ingest/*.log` (7 files) | ~5 MB total | Session-boundary fixtures (startup, char-select, in-world quit, relog 2 chars) |
+| `%LocalAppData%Low/.../Player.log` (live) | 866 KB | Partial current session |
+| `%LocalAppData%Low/.../Player-prev.log` | 1.18 MB | Previous session (rotated on launch) |
+| `%LocalAppData%Low/.../olderPlayer.log` | 13.91 MB | Multi-session archive |
+
+**Total searched:** ~78 MB across ~12 distinct sessions, covering
+single-character single-session, cross-character relog, char-select-only,
+in-world quit, and multi-zone exploration with active combat
+encounters.
 
 ### Candidate verbs / keywords searched
 
@@ -2651,7 +2663,7 @@ visibility transitions.
 
 ### What `Process*Map*` verbs DO fire
 
-The 13.91 MB archive contains exactly **four** verb names matching
+Across the full corpus, exactly **four** verb names match
 `Process\w*Map\w*`, none of which is a UI-state signal:
 
 | Verb | What it is | Why it's not a UI signal |
@@ -2688,17 +2700,18 @@ verdict is bounded to 2026-04 → 2026-06 client behaviour.
 
 ### Verification owed
 
-- **Other timezones.** Search was on one machine (UTC+1, Windows 11).
-  No mechanism known by which TZ would change UI-event emission, but
-  the cross-machine TZ proof for the
+- **Other machines.** Search was on captures from one machine (UTC+1,
+  Windows 11). No mechanism known by which host config would change UI-
+  event emission, but the cross-machine TZ proof for the
   [timestamp contract](#cross-source-timestamp-contract) is the
-  precedent: a second machine's archive would close the absent-data
-  case.
-- **Larger UI-toggle sweep.** A future stress capture that
-  deliberately mashes M / ESC / mouse-wheel / right-click-drag for
-  ~30 seconds and re-runs this verb sweep would close the "we just
-  didn't sample enough UI events" case more rigorously than the
-  current archive's organic gameplay coverage does.
+  precedent: a second machine's archive landing in `mithril-logs/`
+  would close the absent-data case.
+- **Targeted UI-toggle sweep.** The current corpus covers organic
+  gameplay — pins are added, fog state loads, encounters fire
+  `ProcessMapFx`. A future capture that deliberately mashes M / ESC
+  / mouse-wheel / right-click-drag for ~30 seconds and gets archived
+  to `mithril-logs/sessions/` would close the "didn't sample enough
+  UI events" case more rigorously than organic coverage does.
 - **Future patches.** Re-run the sweep after major game patches; PG
   has historically added new `Process*` verbs in patches (the
   `ProcessMapFx` finder hint is itself relatively recent in the
