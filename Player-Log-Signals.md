@@ -31,6 +31,7 @@ Sections:
 - [Motherlode maps (Mining survey)](#motherlode-maps-mining-survey)
 - [Mineral / Geology surveys (directional)](#mineral--geology-surveys-directional)
 - [Map asset loads (per-scene map textures)](#map-asset-loads-per-scene-map-textures)
+- [World map UI (open / close / pan / zoom)](#world-map-ui-open--close--pan--zoom)
 
 ## General patterns
 
@@ -2601,3 +2602,105 @@ PascalCase from a captured log line, or by decoding one bundle with
   whether a consumer can wait on it.
 - **Promotion to `log-patterns.json`.** Held back until at least one
   consumer ships against the grammar.
+
+---
+
+## World map UI (open / close / pan / zoom)
+
+**No signal observed — verified 2026-06-06.** PG emits nothing to
+`Player.log` when the player opens, closes, pans, or zooms the world
+map UI. The map's runtime view state (current pan offset, zoom level,
+whether the panel is showing) lives entirely inside the Unity client
+and is invisible to log consumers.
+
+This was load-bearing for the
+[mithril#1100](https://github.com/moumantai-gg/mithril/pull/1100)
+live-view detector design ([#1095](https://github.com/moumantai-gg/mithril/issues/1095)
+umbrella): the PR assumes there is no log-driven primary signal and
+must therefore drive the detector off a gesture-triggered screenshot
+probe with a periodic-background poll
+([#1101](https://github.com/moumantai-gg/mithril/issues/1101)) as the
+fallback. This section confirms that assumption.
+
+### Search corpus
+
+Three captured `Player.log` files, all 2026-04 → 2026-06, machine
+`Arthur (UTC+1)`:
+
+| File | Size | Sessions covered |
+|---|---|---|
+| `Player.log` (live) | 866 KB | partial current session |
+| `Player-prev.log` | 1.18 MB | previous session (rotated on launch) |
+| `olderPlayer.log` | 13.91 MB | multi-session archive — multiple zones, login/logout/relog, in-world quit |
+
+### Candidate verbs / keywords searched
+
+Case-insensitive across all three files. **Zero matches** for every
+verb in this list:
+
+`Zoom`, `Pan ` (with trailing space, to avoid `PanIcon` / `Spanish`
+false-positives), `ShowMap`, `HideMap`, `OpenMap`, `CloseMap`,
+`ProcessZoom`, `ProcessPan`, `ToggleMap`, `MapOpen`, `MapClose`,
+`WorldMap`, `MapPanel`, `MainMap`, `MapView`, `ViewMode`, `MapTab`,
+`ButtonClick`, `Gesture`.
+
+`SetPanel(…)` does appear, but only in the pre-login boot/character-pick
+flow (`WaitScreen`, `ServerSelect`, `SteamLoginStart`, `Invalid`) — the
+in-game world-map UI does **not** emit a `SetPanel` line for its
+visibility transitions.
+
+### What `Process*Map*` verbs DO fire
+
+The 13.91 MB archive contains exactly **four** verb names matching
+`Process\w*Map\w*`, none of which is a UI-state signal:
+
+| Verb | What it is | Why it's not a UI signal |
+|---|---|---|
+| `ProcessMapPinAdd` | Player or quest creates a pin | State mutation; fires on session-load replay and on user pin-add, never on UI open/zoom/pan |
+| `ProcessMapPinRemove` | Player or quest removes a pin | Same as above — state mutation |
+| `ProcessMapFog` | Fog-of-war state load | Fires at session start (carries `List<MapFogHistory>` plus per-map `Set fog for map ID #N` lines); not user-driven |
+| `ProcessMapFx` | Contextual finder-hint emission (e.g. `"The Rubywall Crystal is 1087m west and 1066m north."`) | Triggered by combat/encounter context, not UI; co-located with `ProcessCombatModeStatus`, not with any pan/zoom event |
+
+The closest neighbouring signal — the per-scene texture-load pair
+documented in [Map asset loads](#map-asset-loads-per-scene-map-textures)
+(`Downloading Map [<GUID>] … runtime key …[Map_<X>]` + `Completed
+load`) — is a **zone-change** signal, not a UI-gesture signal. It
+fires when the player physically traverses a scene boundary (which
+forces a new map texture to load), and at most once per session for
+the same scene on cold-load. It is irrelevant to "did the player just
+open the M panel" / "did the player just zoom" intent detection.
+
+### Implication for `ILiveMapViewService` (mithril#1100, #1101)
+
+The current `LiveViewDetector` architecture is the right one:
+
+- **Gesture-triggered screenshot probe** is the primary driver
+  (`#1100`).
+- **Periodic background detection** stays as the fallback for the
+  drift case (`#1101`).
+- There is no log-derived primary signal to wire in instead of, or
+  alongside, the screenshot probe — Phase A of `#1100`'s design
+  remains the only available source of "current world-map view
+  state" facts.
+
+A future game patch could add UI-state telemetry; this section's
+verdict is bounded to 2026-04 → 2026-06 client behaviour.
+
+### Verification owed
+
+- **Other timezones.** Search was on one machine (UTC+1, Windows 11).
+  No mechanism known by which TZ would change UI-event emission, but
+  the cross-machine TZ proof for the
+  [timestamp contract](#cross-source-timestamp-contract) is the
+  precedent: a second machine's archive would close the absent-data
+  case.
+- **Larger UI-toggle sweep.** A future stress capture that
+  deliberately mashes M / ESC / mouse-wheel / right-click-drag for
+  ~30 seconds and re-runs this verb sweep would close the "we just
+  didn't sample enough UI events" case more rigorously than the
+  current archive's organic gameplay coverage does.
+- **Future patches.** Re-run the sweep after major game patches; PG
+  has historically added new `Process*` verbs in patches (the
+  `ProcessMapFx` finder hint is itself relatively recent in the
+  archive). A net-new map-related verb would invalidate this
+  section's verdict.
