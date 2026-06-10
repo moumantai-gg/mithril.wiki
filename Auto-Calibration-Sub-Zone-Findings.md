@@ -80,7 +80,7 @@ Cross-session reproducibility: two independent capture sessions produced bundles
 
 | Question | Verification path |
 |---|---|
-| Does `Map_GoblinDungeon_TopFloor-20260610-095806-692` (the Mode-A twin candidate) actually show TopFloor content in `06-aligned-screenshot.png`, or is it replay-contaminated? | Open the PNG; confirm corridors/walls, not an outdoor screenshot. If it's replay, Mode-A drops to a single Hogan's data point. |
+| ~~Does `Map_GoblinDungeon_TopFloor-20260610-095806-692` (the Mode-A twin candidate) actually show TopFloor content in `06-aligned-screenshot.png`, or is it replay-contaminated?~~ | **Confirmed real** (2026-06-10): `06-aligned-screenshot.png` shows the actual TopFloor corridor structure + locked portal icon + circular pip + patterned chamber. Mode A has 2 corroborated data points. |
 | Is the Mode-A failure monotonic in zoom level? (Does the wall-edge-band severity scale with recovered scale?) | Capture Hogan's Basement at three different in-game zoom levels (scale ≈ 0.30, 0.55, 0.80). Compare `07b-foreground.png` and synthesis-J `J` across them. |
 | Does Mode-A reproduce on a third dungeon scene with similar texture density? | Capture one of: Khyruleks Crypt, Wolf Cave, Boarded Up Basement. Look for wall-edge-band `07b`. |
 | What's the precision target for #1070? "Wall-edge bands collapse to per-icon blobs" is qualitative — what's the quantifiable NCC / synthesis-J / `aboveThresholdCount` floor? | Once #1070 ships, re-capture Hogan's and measure. Pre-fix: Hogan's `aboveThresholdCount` ≈ 129,734 / 587,205 ≈ 22%. Post-fix target: closer to Serbule's shape (small per-icon foreground only). |
