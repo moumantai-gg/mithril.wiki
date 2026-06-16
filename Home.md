@@ -25,6 +25,7 @@ Where things live across our four-tier system:
 - [Player.log Signals](Player-Log-Signals) — what `Player.log` emits per game system (Words of Power, static chests, …) and the parsing pitfalls.
 - [Legolas Renderer Experiments](Legolas-Renderer-Experiments) — what we tried before the D2D pin renderer shipped (#142), what failed, what was ruled out, and the instrumentation bugs worth knowing about for future overlay perf work.
 - [Legolas Calibration Findings](Legolas-Calibration-Findings) — the world→map-texture projection: settled facts (k≈1, isotropic similarity, handedness self-correction), which richer models are eliminated and why, and the interior-residual experiment that decides whether a non-global model is even needed.
+- [Map Auto-Calibration Engine](Map-Auto-Calibration-Engine) — architecture reference for the autocal pipeline: capture → mask → detect → solve → gate, the Indoor vs Outdoor `SceneCalibrationProfile` axis, the per-attempt diagnostic bundle file inventory, and a knob inventory.
 - [Auto-Calibration Sub-Zone Findings](Auto-Calibration-Sub-Zone-Findings) — sub-zone (dungeon / interior / basement) auto-cal behaviour: known failure modes (high-zoom wall-edge-band #1070 regime, solver-side rejection), verification surfaces (07b-foreground, 09-projection-overlay, synthesis-J), and the log-replay contamination caveat to check for before triaging.
 - [Deep Linking](Deep-Linking) — the `mithril://` URI scheme: reference-browser routes, share routes, the preferred vs legacy forms, payload grammars.
 
